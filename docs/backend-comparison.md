@@ -2,7 +2,8 @@
 
 > 对比对象：`backends/` 下已完成并通过契约验证的 **10 个**后端 ——
 > **FastAPI**（参考实现）、**Spring Boot**、**Gin**、**NestJS**、**Elysia**、**Ktor**、**ASP.NET Core**、**Vapor**、**Axum**、**Drogon**。
-> 数据采集日期：2026-06-13（逐行通读各家源码后重写，覆盖全部 10 家；前一版仅含先行 5 家）。代码量为物理行（`wc -l`，含注释空行），统计口径见 §3。
+> **2.0 版**（2026-11-25）：在 2026-06-13 版（逐行通读 10 家源码）的基础上按 2.0 升级后的源码更新——代码量重新统计、
+> §7 时间戳与 §9 事务按现状改写（两处在 2026-08-06 已修，旧版未同步），新增 §13「2.0 增量：同一份清单的十种落地」。代码量为物理行（含注释空行），口径见 §3。
 > 姊妹篇：前端对比见 [`frontend-comparison.md`](frontend-comparison.md)，全栈对比见 [`fullstack-comparison.md`](fullstack-comparison.md)；
 > 打分评审见 [`backend-review.md`](backend-review.md)；单栈深读见各后端目录下的 `TECHNICAL_GUIDE.md`。
 
@@ -12,14 +13,14 @@
 
 它们实现的是**同一个产品**，且共享 `spec/` 这一份单一事实来源：
 
-- 同一份 API 契约（`spec/api/openapi.yaml`，18 个端点）；
+- 同一份 API 契约（`spec/api/openapi.yaml`，2.0 为 20 个路径、22 个操作，新增广场统计与个人统计）；
 - 同一套数据库 schema 语义（`spec/db/schema.sql`）；
-- 同一组 **104 个黑盒契约用例**（`verification/`），从外部验证，不关心内部实现；
+- 同一组 **117 个黑盒契约用例**（`verification/`，1.x 为 104 个），从外部验证，不关心内部实现；
 - 同一个双库约束：每个后端都要同时跑通 **PostgreSQL 和 SQLite**；
 - schema 的初始化/重建/seed 一律由仓库级 `scripts/db` 维护，**后端自身不建表、不迁移、不 seed**（10 家统一）。
 
 这意味着十者之间的所有差异都是**纯粹的语言 / 框架 / 抽象选择差异**，而不是需求差异——
-这正是把它们并排阅读的价值：同一道题，十种母语的解法。全部 10 个后端均已通过 `verify-contract`（PG + SQLite 双驱动）104/104。
+这正是把它们并排阅读的价值：同一道题，十种母语的解法。全部 10 个后端均已通过 2.0 的 `verify-contract`（PG + SQLite 双驱动）117/117，并做过静态评审。
 
 ---
 
@@ -55,21 +56,25 @@
 
 ## 3. 代码量对比
 
-**统计口径**：仅计入各后端自己编写的实现源码（主语言），排除 `node_modules / vendor / target / dist / __pycache__` 等依赖与产物，
-排除迁移 SQL；**Axum / Drogon 的单元测试内联在源码文件里（`#[cfg(test)]` / assert 风格），无法单列，故计入**。物理行数。
+**统计口径**：仅计入各后端自己编写的实现源码（主语言），排除依赖与产物目录、独立测试文件（`*_test.go`、`*.spec.ts`、`*.test.ts`、`Tests/` 等）
+和迁移 SQL；**Axum / Drogon 的单元测试内联在源码文件里（`#[cfg(test)]` / assert 风格），无法单列，故计入**。物理行数，按 git 跟踪的文件统计，
+1.x 列取 2.0 主体提交 `0c60082` 之前的版本（Gin 这次排除了 `_test.go`，所以 1.x 列比 06-13 版小一些）。
 
-| 后端 | 语言 | 实现行数 | 备注 |
-|---|---:|---:|---|
-| **Drogon** | C++20 | **4 327** | 最多：头/实现分离 + UUID/JWT/base64url 全手写 + 变参分发样板 |
-| **Axum** | Rust | 3 760 | 含内联单测；`Value`/`Cell` 双枚举 + 显式错误传播 |
-| **Gin** | Go | 3 130 | Go 风格使然：显式 `if err != nil`、手写 DTO↔model 转换 |
-| **Spring Boot** | Java | 2 851 | Java 类型样板 + 两个 `@JdbcType` 跨库类（244 行） |
-| **ASP.NET** | C# | 2 789 | 控制器/服务/仓库/中间件分层完整 |
-| **Vapor** | Swift | 2 680 | 手工 JSON 树 + 跨库编解码 + 仓储 SQL |
-| **FastAPI** | Python | 2 549 | 参考实现；ORM 省掉查询装配 |
-| **Ktor** | Kotlin | 2 440 | Kotlin 表达力 + Exposed DSL 紧凑 |
-| **NestJS** | TS | 2 431 | 文件最多（~50）、每文件最小，模块化纵切 |
-| **Elysia** | TS | **1 719** | 最少：原生 SQL 比 ORM 紧凑 + Bun 内置能力 + 函数式扁平 |
+| 后端 | 语言 | 1.x | 2.0 | 增量 | 备注 |
+|---|---:|---:|---:|---:|---|
+| **Drogon** | C++20 | 4 331 | **4 476** | +145 | 最多：头/实现分离 + UUID/JWT/base64url 全手写 + 变参分发样板 |
+| **Axum** | Rust | 3 761 | 3 997 | **+236** | 含内联单测（2.0 新规则的单测也写在源码里，故增量最大）；`Value`/`Cell` 双枚举 + 显式错误传播 |
+| **Gin** | Go | 3 138 | 3 300 | +162 | Go 风格使然：显式 `if err != nil`、手写 DTO↔model 转换 |
+| **Spring Boot** | Java | 2 863 | 2 981 | +118 | Java 类型样板 + 两个 `@JdbcType` 跨库类 |
+| **Vapor** | Swift | 2 681 | 2 800 | +119 | 手工 JSON 树 + 跨库编解码 + 仓储 SQL |
+| **ASP.NET** | C# | 2 697 | 2 778 | **+81** | 增量最小：LINQ 聚合 + `ExecuteDeleteAsync` 一行一件事 |
+| **NestJS** | TS | 2 639 | 2 736 | +97 | 文件最多、每文件最小，模块化纵切 |
+| **FastAPI** | Python | 2 575 | 2 709 | +134 | 参考实现；ORM 省掉查询装配 |
+| **Ktor** | Kotlin | 2 439 | 2 542 | +103 | Kotlin 表达力 + Exposed DSL 紧凑 |
+| **Elysia** | TS | 1 733 | **1 858** | +125 | 最少：原生 SQL 比 ORM 紧凑 + Bun 内置能力 + 函数式扁平 |
+
+2.0 的接口增量（两个统计端点 + 收藏 / 删除 / 日历年 / 字面匹配 / 路径 UUID 规则）在十家里只多出 **81–236 行**，排名基本不变——
+说明分层清楚时，新规则落在各自的 service / repository 里，不需要动骨架。
 
 ### 怎么读这张表
 
@@ -179,22 +184,25 @@ ORM 不知道怎么把 `uuid`/时间戳 存进 SQLite TEXT，于是各自在**�
 
 ---
 
-## 7. 时间戳格式：两种策略（读代码后的精确结论）
+## 7. 时间戳格式：十家已统一显式对齐
 
 承 §6 的关键不变式——SQLite 把时间戳存成 TEXT，要让 `open_at <= now` / `ORDER BY created_at` 的**字符串比较**等价于时间比较，
-存储格式必须与 seed（Python `isoformat()` → `+00:00`、可变小数）一致。十家其实分两个策略：
+存储格式必须与 seed（`…THH:mm:ss[.ffffff]+00:00`，零偏移写 `+00:00` 而非 `Z`）逐字符一致。
 
-| 策略 | 后端 | 做法 |
-|---|---|---|
-| **① 显式对齐 seed 的 `+00:00`** | Spring / Ktor / ASP.NET / Vapor / Axum / Drogon（6） | 各有专门的 WRITE formatter / 编解码助手，渲染成 `…THH:mm:ss[.fraction]+00:00`（**零偏移写 `+00:00` 而非 `Z`**），与 seed 逐字符相同 |
-| **② 交给 ORM/驱动默认** | FastAPI / Gin / NestJS / Elysia（4） | FastAPI 走 SQLAlchemy `DateTime`（空格分隔、无偏移；`UTCDateTime` 只在读时补 tz，不定制存储串）；Gin 走 GORM 驱动默认；NestJS / Elysia 用 `toISOString()`（输出 `…Z` + 固定 3 位毫秒） |
+本文 06-13 版写的是「6 家显式对齐、4 家交给默认」：Spring / Ktor / ASP.NET / Vapor / Axum / Drogon 显式对齐，FastAPI / Gin / NestJS / Elysia
+交给 ORM 或驱动默认（空格分隔、`…Z` + 3 位毫秒等），靠「自身写读一致 + 测试不构造同秒跨格式」通过契约。2026-08-06 的修复
+（`b7c8376`「SQLite 时间戳对齐 seed 格式」）把这四家也改成了显式对齐；2.0 的统计与「到点开启」口径又把 `now` 绑定和跨格式比较放到了明面上
+（升级指南第 1 节第一批坑：「手写 SQL 里和 `open_at` 比较的 `now` 必须按种子的格式绑定」），这次修复正好派上用场：
 
-策略 ② 的格式与 seed **并不逐字符相同**，但四家契约仍 104/104——因为：① 同一后端写入与读取/`now` 绑定用同一格式，自身自洽；
-② 跨格式比较只在"seed 行与运行时行处于同一秒"时才可能错序，而测试不构造这种场景。这是一处**潜在的边角分歧**，
-不影响契约，但说明"字符串比较即时间比较"这条不变式只有显式对齐的 6 家在严格意义上成立。
+| 后端 | 现在的做法 |
+|---|---|
+| FastAPI | `UTCDateTime` TypeDecorator 的写入侧在 SQLite 方言下调用 `sqlite_utc_timestamp()`，读侧兼容 `Z` 与 `+00:00` |
+| Gin | 启动时把 `go-sqlite3` 的 `SQLiteTimestampFormats[0]` 改成 `2006-01-02T15:04:05.999999999-07:00`（UTC 输出即 `+00:00`），并有单测钉住与 seed 同格式 |
+| NestJS | `ColumnOptions` 的 `ValueTransformer` 调 `formatSqliteTimestamp()`：`toISOString()` 去掉尾零小数、`Z` 换成 `+00:00` |
+| Elysia | 原生 SQL 的绑定值统一经 `dbTimestamp()`，同样是去尾零 + `+00:00` |
 
-> 教学价值：这正是"同一道跨库题、不同抽象层导致不同严谨度"的真实案例——手写编解码的 6 家被迫直面格式，
-> 反而把不变式钉死；交给 ORM 的 4 家省了事，却把格式一致性悄悄让渡给了框架默认。
+> 教学价值仍在，只是换了个角度：1.x 里「交给 ORM 默认」的四家能过契约，是因为测试恰好没覆盖到同秒跨格式；
+> 规则一收紧，就必须把框架默认替你做的格式决定显式拿回来。**省掉的复杂度迟早要在边界处还回来**——和 §6 A 是同一个道理。
 
 ---
 
@@ -216,24 +224,26 @@ ORM 不知道怎么把 `uuid`/时间戳 存进 SQLite TEXT，于是各自在**�
 
 ---
 
-## 9. 事务一致性：refresh 轮转的四个流派
+## 9. 事务一致性：refresh 轮转的三个流派
 
 `refresh_token` 轮转有个安全要点：旧 token 被**重放**时，必须**先提交"整个 family 吊销"、再返回 401**——
-若在事务内抛错，会把吊销一起回滚，留下重放缺口。同一个要求，十家给出四种结构：
+若在事务内抛错，会把吊销一起回滚，留下重放缺口。同一个要求，十家给出三种结构：
 
 | 流派 | 后端 | 机制 |
 |---|---|---|
 | **① 声明式** | Spring | `@Transactional(noRollbackFor = ApiException.class)`——直接 `throw`，靠注解保证吊销不被回滚（**原版**） |
 | **② 提交后再抛** | FastAPI | 先 `db.commit()` 提交吊销，再 `raise`（Python 异常不回滚已提交事务） |
-| **③ outcome 模式** | Gin / Ktor / ASP.NET / Vapor / Axum / Drogon（6） | 事务内不抛业务错、返回 `Outcome` 枚举（或重放分支返回 nil 让事务提交），**提交后**在事务外把 Reused/Invalid 转成 401 |
-| **④ 无事务** | NestJS | `findOne` → 改 → `save`，**既无事务也无行锁**（注释自陈"生产应加行锁/原子操作"，教学简化） |
+| **③ outcome 模式** | Gin / NestJS / Ktor / ASP.NET / Vapor / Axum / Drogon（7） | 事务内不抛业务错、返回 `Outcome` 枚举（或重放分支返回 nil 让事务提交），**提交后**在事务外把 Reused/Invalid 转成 401 |
+
+本文 06-13 版里 NestJS 是第四个流派「无事务」（`findOne` → 改 → `save`，既无事务也无行锁）。2026-08-06（`b7c8376`）已改为 `dataSource.transaction`
++ **条件 UPDATE 线性消费旧 token**（并发请求中只有一个 `affected = 1`，失败者在同一事务里吊销整族、提交后再抛 401），
+收藏与删除也包进事务，归入流派 ③。
 
 流派 ③ 是"手写事务"后端模拟流派 ①（Spring 声明式）的产物，各家措辞还互相点名 `noRollbackFor`。
 **`favorite_count` 计数**也分两风格：原子 SQL 表达式 `favorite_count + 1`（Gin/Ktor/Vapor/Axum/Drogon/Spring）vs EF 变更跟踪读-改-写
 （ASP.NET `capsule.FavoriteCount += 1`，靠 `FOR UPDATE` 行锁保证）；PG 路径普遍用 `SELECT ... FOR UPDATE` 锁胶囊行，SQLite 靠单写事务。
 
-> **NestJS 是唯一不用事务的实现**——见 [`backend-review.md`](backend-review.md) §3-C5。契约全过（教学项目可接受），
-> 但"十家事务同构"的叙事对它不成立。
+> 1.x 评审里 NestJS 无事务的问题（[`backend-review.md`](backend-review.md) §3-C5）已在 2026-08-06 修掉，「十家事务同构」现在成立。
 
 ---
 
@@ -299,7 +309,69 @@ Axum `IntoResponse`（**类型系统直接表达，漏接编译不过**）、Dro
 
 ---
 
-## 13. 横向总结与"该读哪一个"
+## 13. 2.0 增量：同一份清单的十种落地
+
+2.0 给后端加了一张统一清单（`docs/05-upgrade-2.0.md` 第 1 节），十家对着同一张清单各自实现，是又一组「同题异解」的样本。
+
+### 13.1 统计接口：聚合口径与「最远 / 最近开启时刻」
+
+`GET /plaza/stats` 的 `counts` 必须和广场列表**同一套 where**（只算 `inPlaza`、受 `q` 影响），三种 filter 的 total 才对得上；
+`farthestOpenAt` / `nextOpenAt` 不受 `q` 影响，空集返回 `null`。
+
+- **条件计数**：十家都在一条查询里用 `COUNT(CASE WHEN …)` / `SUM(CASE …)` 一次算出全部、已开启、未开启，避免三次查询之间 `now` 漂移
+  （FastAPI 的 `_count_if`、Ktor 的 `countWhen` 表达式、ASP.NET 的 LINQ 条件求和，其余手写 SQL 或 query builder 拼 `CASE`）。
+- **取时刻**：九家用 `ORDER BY open_at DESC|ASC LIMIT 1` 取列（Spring Data 甚至是派生方法名 `findFirstByInPlazaTrueOrderByOpenAtDesc`），
+  只有参考实现 FastAPI 用 `func.max/min` 再 `_as_utc` 兜底——SQLite 的 `MAX/MIN` 聚合结果是字符串，丢了列的类型映射，
+  这正是升级指南建议「取列不聚合」的原因。
+- **空集**：分组聚合遇到空集可能一行都不返回或返回 `NULL`，计数要落成 `0`（ASP.NET 第二批评审补的坑）。
+
+### 13.2 开启时间上限：「10 个日历年」在各语言里的闰日陷阱
+
+1.x 多数实现按 3650 天算，2.0 改为日历年：目标年没有 2 月 29 日时取 2 月 28 日。
+
+| 做法 | 后端 | 说明 |
+|---|---|---|
+| 标准库自带「月末夹紧」 | Spring / Ktor（`plusYears`）、ASP.NET（`AddYears`）、Vapor（`Calendar.date(byAdding: .year)`）、Axum（`checked_add_months(120)`） | 一行搞定，语义恰好与规格一致 |
+| 显式处理 | FastAPI（`replace(year=…)` 抛 `ValueError` 时退到 28 日）、Gin（算目标月最后一天取 `min`）、NestJS / Elysia（`setUTCFullYear` 后若月份溢出 `setUTCDate(0)` 退回上月末） | JS `Date` 会把 2/29 进位成 3/1，必须检测回退 |
+| 规避归一化 | Drogon | C 的 `timegm` 会把非闰年 2/29 归一化成 3/1，先判断 `is_leap()` 再显式改成 28 日（第二批评审的坑） |
+
+### 13.3 搜索 `q` 字面匹配：LIKE 转义
+
+规则：大小写不敏感子串，先把 `\` → `\\`、`%` → `\%`、`_` → `\_`，再加 `ESCAPE '\'`，PG 与 SQLite 都要；标题与作者昵称任一匹配。
+十家写法几乎一样，差别只在源码里怎么写出 SQL 中的那一个反斜杠：Go 用反引号原生字符串、Rust 用 `r"…"`、C++ 用 `R"(…)"`，
+都能原样写 `ESCAPE '\'`；Java / TS / Swift 的普通字符串要写成 `'\\'`。Spring 直接写在 JPQL 里，FastAPI 用 SQLAlchemy 的
+`func.lower(col).like(pattern, escape="\\")` 交给方言生成。
+
+### 13.4 删除连带收藏与加锁顺序
+
+删除胶囊必须在同一事务里**显式**先删收藏再删胶囊——SQLite 默认不开 `foreign_keys`，不能依赖级联；PostgreSQL 要先 `SELECT … FOR UPDATE`
+锁胶囊行，与收藏 / 取消收藏保持「胶囊 → 收藏」同一顺序，否则会死锁。
+
+- 删收藏：原生 SQL 派一条 `DELETE FROM favorites WHERE capsule_id = ?`；ORM 派用批量删除（ASP.NET `ExecuteDeleteAsync`、Spring JPQL `@Modifying` delete、
+  FastAPI `delete(Favorite).where(...)`、NestJS `manager.delete(Favorite, …)`），**不要**先查出实体再逐个删。
+- 加锁：`FOR UPDATE` 只锁胶囊行；连表查询要写 `FOR UPDATE OF capsules`（Axum 第二批评审补的坑），否则 PG 会连作者行一起锁住。
+  ASP.NET 用 `FromSqlRaw(... FOR UPDATE).ToListAsync()` 直接执行，避免 EF 把它包成子查询导致锁失效。
+- 回归测试：aspnet / axum / vapor / drogon 等在单测里**关闭 SQLite 外键**再跑删除，证明不依赖级联。
+
+### 13.5 路径 UUID：解析器有多宽松
+
+`/plaza/capsules/{id}`、`DELETE /me/capsules/{id}`、`DELETE /me/favorites/{capsuleId}` 格式非法 → 422，不能落成 500 或被吞成 204。
+
+- **框架类型即校验**：只有参考实现 FastAPI 把路径参数声明为 `uuid.UUID`，解析失败由框架直接回 422。
+- **字符串进、服务层解析**：其余九家（包括 ASP.NET 的 `{id}`、Axum 的 `Path<String>`）都按字符串接收，在服务层统一解析，失败抛校验错误。
+  这样「格式非法 → 422」与「合法但不存在 → 404 / 取消收藏幂等 204」的分支集中在一处。
+- **先正则再解析**：Java 的 `UUID.fromString` 过于宽松（`1-1-1-1-1` 也能解析），Spring 用 `CapsuleIds.parse` 先过 `UUID_PATTERN`（spring-boot 评审后补的）。
+- **兼容两种格式**：种子数据是 32 位 hex，应用新建的是带连字符格式。NestJS 的 `CAPSULE_ID` 正则、Vapor / Axum 的 `parse_uuid` 两种都认，输出统一成带连字符。
+
+### 13.6 空值字段：序列化器默认跳过 null
+
+openapi 要求 `message`、`errorCode`、`favoritedAt`、`farthestOpenAt` 等空值返回 `null` 而不是省略字段。默认会省略空值的写法要避开：
+Go 结构体标签不能带 `omitempty`，Swift Codable 的合成实现对可选值用 `encodeIfPresent`（会省略字段），手工拼 JSON 树的 Vapor / Drogon 要显式写出 `null`。
+契约不一定逐字段断言这些空值，静态评审时要专门看序列化层。
+
+---
+
+## 14. 横向总结与"该读哪一个"
 
 | 你想学 / 看 | 首选 |
 |---|---|
@@ -307,7 +379,7 @@ Axum `IntoResponse`（**类型系统直接表达，漏接编译不过**）、Dro
 | 企业级 Java、声明式事务、最厚抽象 | **Spring Boot**（`@Transactional` / `@JdbcType`） |
 | "没有任何隐藏控制流"的显式风格 | **Gin**（错误显式返回、链式 GORM） |
 | 装饰器 + DI + 模块化纵切 | **NestJS** |
-| 最少依赖、最贴金属、原生 SQL | **Elysia**（1719 行，Bun 内置一切） |
+| 最少依赖、最贴金属、原生 SQL | **Elysia**（1858 行，Bun 内置一切） |
 | Kotlin 协程 + 类型安全 SQL DSL | **Ktor**（Exposed + 挂起事务，初学者友好） |
 | .NET 现代最小宿主 + EF Core | **ASP.NET**（DI 生命周期 + ValueConverter） |
 | Swift 并发：actor 串行化、async/await 全链路 | **Vapor**（`AsyncGate` 是范例） |
@@ -317,8 +389,9 @@ Axum `IntoResponse`（**类型系统直接表达，漏接编译不过**）、Dro
 **最有价值的对照读法**：挑同一条链路（如 `POST /me/favorites` 或 refresh 轮转），在 2-3 家之间并排读——
 
 - **跨库适配**：`backends/spring-boot`（`@JdbcType`）↔ `backends/axum`（`Value/Cell` 枚举）↔ `backends/drogon`（纯文本协议）——同一道题，三种抽象层次。
+- **2.0 规则落地**：§13.2 的日历年加法在 `backends/fastapi`（异常回退）↔ `backends/nest`（JS `Date` 进位检测）↔ `backends/drogon`（规避 `timegm` 归一化）之间并排读，最能体会「同一条规则、标准库默认行为各不相同」。
 - **协程并发**：`backends/ktor`（连接池=1）↔ `backends/vapor`（AsyncGate actor）↔ `backends/drogon`（手写 awaitCommit）——三种"协程语言"如何串行化 SQLite 单写、如何处理提交时机。
-- **事务安全**：§9 的四个流派，从 Spring 一行 `noRollbackFor` 到 Drogon 的 outcome 枚举 + `awaitCommit`，看同一个安全要求在不同语言里的代价。
+- **事务安全**：§9 的三个流派，从 Spring 一行 `noRollbackFor` 到 Drogon 的 outcome 枚举 + `awaitCommit`，看同一个安全要求在不同语言里的代价。
 
 这就是这个项目最大的价值：**同一道题，十种母语的解法。**
 
