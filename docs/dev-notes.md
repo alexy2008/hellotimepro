@@ -199,6 +199,12 @@ next 的 `run` 脚本改为 `next build` + `next start`（而非 `next dev`）�
 
 参考：`fullstacks/next/src/stores/auth-store.ts` / `fullstacks/nuxt/plugins/bootstrap.client.ts`。
 
+**2.0 回潮（2026-11-25）**：React 参考前端与 next 2.0 又在启动时主动 `refreshMe()`，重新打开这个窗口；
+nuxt 评审后已改回惰性刷新。另一个相关问题是**多标签页**：refresh token 存 localStorage、单飞只在本标签页内，
+新标签页轮换后旧标签页拿旧令牌刷新 → 重放 → 整族吊销。nuxt 用 Web Locks（`hellotime.auth.refresh`）串行刷新、
+进锁后先取其他标签页刚换出的令牌、`storage` 事件同步登出 / 换号。其余 SPA 与 next 尚未修，记在
+`docs/05-upgrade-2.0.md` 第 5 节「已知未修」。
+
 ### 3.8 React StrictMode 双触发（前端）
 
 开发模式下 `<StrictMode>` 让 `useEffect` 跑两遍（mount→effect→cleanup→effect），
@@ -296,7 +302,7 @@ sqlite-jdbc 的 `getTimestamp` 解析不了带 `T`/偏移的 ISO 串（读成 nu
 
 ### 6.1 一个进程，两套接口 + cookie↔Bearer 桥
 
-全栈要**同时**通过黑盒契约（104 例 JSON `/api/v1`，Bearer）与 UI 冒烟（25 例 Playwright，SSR 页面）。
+全栈要**同时**通过黑盒契约（1.x 104 例 / 2.0 117 例 JSON `/api/v1`，Bearer）与 UI 冒烟（1.x 25 例 / 2.0 44 例 × 两套皮肤，SSR 页面）。
 SSR 这侧用 httpOnly cookie 承载会话，但部分 UI 写操作冒烟要求**直接命中 `/api/v1`**
 （`me.spec` 显式 `waitForResponse(PATCH /api/v1/me)`）。
 
@@ -307,7 +313,16 @@ Bearer 时不动手，「无鉴权 → 401」也不受影响。（实现：`web/
 登录态只在 access 缺失/过期时用 refresh 轮换**一次**（access JWT 自带有效期，导航不轮换），
 规避「每次导航急切刷新 → refresh 重用检测 → 整族吊销 → 误登出」。
 
+**2.0 更新（2026-11-24）**：过滤器在 access 过期时也会用 refresh cookie 透明轮换（API 请求不再直接 401）。
+「轮换一次」只靠 request attribute 只能管住同一请求；**跨请求**（多标签页同时恢复、连点收藏）会让同一个 refresh
+被轮换两次 → 重放 → 整族吊销。现由 `CookieAuthService.rotateOnce` 按 refresh 哈希做进程内单飞，结果缓存 10 秒。
+另外 2.0 的 `GlobalExceptionHandler` 限定为 `@RestControllerAdvice(annotations = RestController.class)`，
+页面 / 片段控制器里抛的 `ApiException` 不再被它接住：片段控制器要自带 `@ExceptionHandler` 按状态码返回，
+`ViewErrorController` 只对 404 渲染「查无此页」，其他状态渲染可重试的出错页。
+
 ### 6.2 「点击后立刻导航」的写操作竞态 → 同步请求
+
+> **2.0 已改**：收藏改为 `await fetch('/api/v1/me/favorites')` 落库后再更新按钮，不再用同步 XHR；下面是 1.x 的记录。
 
 冒烟里有 `点收藏 → goto('/me/favorites') → 期望出现` 这类序列。**导航会中止在途异步 XHR**，
 且 SSR 目标页是静态的——收藏没在该页查询前提交就永远不显示，DOM 轮询也救不回。
@@ -350,12 +365,18 @@ HTMX swap（它期望 HTML 片段），改用原生 `fetch`——与 Playwright 
 
 ### 6.7 样式：Tailwind v4 CLI（仅构建期 Node）
 
+> **2.0 已改**：删除 Tailwind 构建链，`WebConfig` 直接映射 `spec/styles`、`spec/avatars/v2`、`spec/icons` 与
+> `node_modules/@fontsource`，自有样式只剩极简 `static/css/app.css`（无色值）。双皮肤视图同时渲染在
+> `data-skin-view` 容器里，`app.js` 的 `syncSkinDom()` 让非激活视图的 `data-testid` 暂存为 `data-ht-testid`，
+> 保证测试钩子唯一。下面是 1.x 的记录。
+
 JDK 全栈掺一个仅构建期的 Node 步骤：`package.json` 只含 `@tailwindcss/cli`，`build:css` 扫描
 `templates/**` 生成 `static/css/app.css`；入口复用与 React 参考前端**完全相同**的 spec 样式链
 （`palette + tokens + cyber + layout.css`，`layout.css` 从 react-ts 原样复制）。运行期不依赖 Node，
 脚本在无 npm 时跳过、用已提交的 `app.css` 兜底。
 
 - 验收：2026-06-04 双驱动各 `verify-contract.sh spring-mvc` **104/104**、`verify-ui-smoke.sh spring-mvc` **25/25**。
+- 2.0 验收：2026-11-24 契约 **117/117**、UI 冒烟 **88/88**（PostgreSQL / SQLite），令牌检查通过。
 
 ---
 

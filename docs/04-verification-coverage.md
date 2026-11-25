@@ -1,6 +1,6 @@
 # 验证脚本覆盖说明
 
-> 2.0 · 2026-11-21（按当前源码静态盘点） · 当前依据：`verification/scripts/verify-contract.sh`、`verification/scripts/verify-ui-smoke.sh`、`verification/contract/*.spec.ts`、`verification/ui/tests/*.spec.ts`。
+> 2.0 · 2026-11-21 按源码盘点，2026-11-25 补 2.0 验收结果 · 当前依据：`verification/scripts/verify-contract.sh`、`verification/scripts/verify-ui-smoke.sh`、`verification/contract/*.spec.ts`、`verification/ui/tests/*.spec.ts`。
 
 本文整理当前后端契约验证和前端 UI 冒烟验证的入口、执行流程、数据处理方式，以及实际覆盖的测试项目。
 
@@ -69,7 +69,23 @@ BASE_URL=<target-url> node --test verification/contract/*.spec.ts
 | `capsule-recommendations.spec.ts` | 6 | AI 推荐主题 | `GET /api/v1/capsule-recommendations` 默认返回 items 数组且最多 8 项；`count=3` 限制数量；`count=20` 和 `count=2` 越界 422；返回标题互不相同；`cached=false`。 |
 | `stats.spec.ts` | 11 | 广场与个人统计 | 校验筛选计数与列表总数、开启时间、删除后的个人统计，以及搜索词中 `%` 和 `_` 的字面匹配。 |
 
-### 1.4 历史记录（1.x 全栈验收）
+### 1.4 2.0 验收结果（2026-11-25 汇总）
+
+契约与 UI 冒烟都在 PostgreSQL、SQLite 两个驱动上各跑一遍；全栈与重验均使用独立验证库（`hellotime_contract_<name>` 与 `/tmp/hellotime-contract-<name>.db`），不碰默认库。
+
+| 类别 | 实现 | 契约 117 | UI 冒烟 88（44 × 两套皮肤） | 最近实测 |
+|---|---|---|---|---|
+| 后端 | fastapi | ✅ 双库 | — | 2026-11-20 |
+| 后端 | gin · spring-boot · ktor · nest · elysia · aspnet · axum · vapor · drogon | ✅ 双库 | — | 2026-11-21 |
+| 前端 | react-ts | — | ✅ 双库 + 令牌 | 2026-11-20（复核修复后未重跑） |
+| 前端 | vue3-ts · angular · svelte · solid | — | ✅ 双库 + 令牌 | 2026-11-21（复核修复后未重跑） |
+| 全栈 | next · rails · laravel | ✅ 双库 | ✅ 双库 + 令牌 | 2026-11-25 |
+| 全栈 | spring-mvc | ✅ 双库 | ✅ 双库 + 令牌 | 2026-11-24 |
+| 全栈 | nuxt | ✅ 双库（2026-11-22） | ✅ 双库 | 2026-11-25（评审修复后只重跑冒烟） |
+
+进度、已知未修问题与评审记录以 `docs/05-upgrade-2.0.md` 第 5 节为准。
+
+### 1.5 历史记录（1.x 全栈验收）
 
 2026-06-02 复跑 next / nuxt 双数据库契约验证，结果全部通过：
 
