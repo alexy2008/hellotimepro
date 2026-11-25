@@ -77,8 +77,7 @@ BASE_URL=<target-url> node --test verification/contract/*.spec.ts
 |---|---|---|---|---|
 | 后端 | fastapi | ✅ 双库 | — | 2026-11-20 |
 | 后端 | gin · spring-boot · ktor · nest · elysia · aspnet · axum · vapor · drogon | ✅ 双库 | — | 2026-11-21 |
-| 前端 | react-ts | — | ✅ 双库 + 令牌 | 2026-11-20（复核修复后未重跑） |
-| 前端 | vue3-ts · angular · svelte · solid | — | ✅ 双库 + 令牌 | 2026-11-21（复核修复后未重跑） |
+| 前端 | react-ts · vue3-ts · angular · svelte · solid | — | ✅ 双库 + 令牌 | 2026-11-25（复核修复后重验，后端 fastapi） |
 | 全栈 | next · rails · laravel | ✅ 双库 | ✅ 双库 + 令牌 | 2026-11-25 |
 | 全栈 | spring-mvc | ✅ 双库 | ✅ 双库 + 令牌 | 2026-11-24 |
 | 全栈 | nuxt | ✅ 双库（2026-11-22） | ✅ 双库 | 2026-11-25（评审修复后只重跑冒烟） |

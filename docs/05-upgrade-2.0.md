@@ -155,7 +155,7 @@ DB_DRIVER=sqlite ./verification/scripts/verify-contract.sh <backend>
 | 后端 | gin · ktor · nest · elysia | ✅ 117/117 双库（2026-11-21）；已静态评审，nest 修了一处错误码 |
 | 后端 | spring-boot | ✅ 117/117 双库（2026-11-21）；评审后补了路径 UUID 校验（第 1 节第 12 条），复验 117/117 双库 |
 | 后端 | aspnet · axum · vapor · drogon | ✅ 117/117 双库（2026-11-21）；已静态评审（2026-11-23），无需修复 |
-| 前端 | react-ts · vue3-ts · angular · svelte · solid | ✅ 升级时 88/88 双库 + 令牌（react 11-20，其余 11-21）；同日复核修复后只做了类型 / 模板检查，**修复后尚未重跑冒烟**（svelte 新增的会话竞态单测也未运行） |
+| 前端 | react-ts · vue3-ts · angular · svelte · solid | ✅ 升级时 88/88 双库 + 令牌（react 11-20，其余 11-21）；复核修复后重验：UI 88/88 双库 + 令牌，单测全过（react 11、vue 17、angular 16、svelte 25 含会话竞态、solid 20）（2026-11-25，后端 fastapi） |
 | 全栈 | next | ✅ SSR 复核修复（升级 Next 15.5.29 / React 19.3.1）后重验：契约 117/117、UI 88/88 双库 + 令牌（2026-11-25） |
 | 全栈 | nuxt | ✅ 契约 117/117、UI 88/88 双库（2026-11-22）；静态评审后修多标签页刷新、启动即刷新、「我的」加载失败空白，复验 UI 88/88 双库（2026-11-25，接口层未改，契约未重跑） |
 | 全栈 | rails | ✅ 复核修复后重验：契约 117/117、UI 88/88 双库 + 令牌，`./test` 8 例 53 断言（2026-11-25） |
