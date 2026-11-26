@@ -129,18 +129,18 @@ src/api/client.ts           # 唯一出网口：Envelope 解包 + 401 自动 ref
 > 适合：想看响应式模型的根本分野（VDOM / 细粒度信号 / 编译期）。
 
 1. 竖读 `frontends/react-ts`
-2. 读 [`frontend-comparison.md`](frontend-comparison.md) §6（响应式模型）+ §7（同一个 store 的五种写法）+ §10（同一个收藏按钮的五种写法）
+2. 读 [`frontend-comparison.md`](frontend-comparison.md) §6（响应式模型）+ §7（同一个 store 的五种写法）+ §8（逻辑一份、视图两份：状态放在哪一层）+ §11（同一个收藏按钮的五种写法）
 3. 横读 `stores/auth.*` 五份：`react-ts/src/stores/auth.ts` · `vue3-ts/src/stores/auth.ts` · `angular/src/app/stores/auth.store.ts` · `svelte/src/stores/auth.svelte.ts` · `solid/src/stores/auth.ts`
 4. 出口：能解释为什么 solid 和 react 的 JSX 长得几乎一样，行为模型却完全不同
 
-> 加分项：`frontends/solid` 的 `api/client.ts`、`types/`、`utils/` 是从 react-ts **逐字复制**的。对比这两个目录，能直接看出"哪些代码其实与框架无关"。
+> 加分项：`frontends/vue3-ts`、`frontends/svelte` 的 `api/client.ts`、`types/` 与 `lib/` 里的 `fmt`、`avatars`、`palette`、`redirect` 与 react-ts **逐字相同**（solid 只在 refresh 单飞上多了会话约束）。对比这几个文件，能直接看出"哪些代码其实与框架无关"。
 
 ### 路线 C · 全栈与服务端渲染（半天）
 
 > 适合：想看 HTML 到底在哪儿生成、以及"一个进程两套接口"怎么做。
 
-1. 读 [`fullstack-comparison.md`](fullstack-comparison.md) §5（双入口架构）+ §6（渲染模型）
-2. 横读三种范式：`fullstacks/next`（RSC + API Routes）、`fullstacks/rails`（ERB + Turbo）、`fullstacks/spring-mvc`（Thymeleaf + HTMX）
+1. 读 [`fullstack-comparison.md`](fullstack-comparison.md) §5（双入口架构）+ §6（渲染模型）+ §7（服务端看不见的皮肤与令牌）
+2. 横读三种范式：`fullstacks/next`（RSC + Route Handlers）、`fullstacks/rails`（ERB + Turbo）、`fullstacks/spring-mvc`（Thymeleaf + HTMX）
 3. 重点读 spring-mvc 的 cookie ↔ Bearer 桥（[`web/CookieTokenFilter.java`](../fullstacks/spring-mvc/src/main/java/com/hellotimepro/springmvc/web/CookieTokenFilter.java)）——它同时满足浏览器 SSR 和黑盒契约两套鉴权，是全仓最有意思的折中
 4. 出口：能说清"为什么全栈实现要同时通过契约验证和 UI 冒烟，而纯前端只需后者"
 

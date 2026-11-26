@@ -199,7 +199,7 @@ next 的 `run` 脚本改为 `next build` + `next start`（而非 `next dev`）�
 
 参考：`fullstacks/next/src/stores/auth-store.ts` / `fullstacks/nuxt/plugins/bootstrap.client.ts`。
 
-**2.0 回潮（2026-11-25）**：React 参考前端与 next 2.0 又在启动时主动 `refreshMe()`，重新打开这个窗口；
+**2.0 回潮（2026-11-25）**：React 参考前端与 next 2.0 又在启动时主动 `refreshMe()`，重新打开这个窗口（2026-11-26 核对：vue / angular / svelte / solid 照搬了 React 根组件的这段逻辑，五个 SPA 都有）；
 nuxt 评审后已改回惰性刷新。另一个相关问题是**多标签页**：refresh token 存 localStorage、单飞只在本标签页内，
 新标签页轮换后旧标签页拿旧令牌刷新 → 重放 → 整族吊销。nuxt 用 Web Locks（`hellotime.auth.refresh`）串行刷新、
 进锁后先取其他标签页刚换出的令牌、`storage` 事件同步登出 / 换号。其余 SPA 与 next 尚未修，记在

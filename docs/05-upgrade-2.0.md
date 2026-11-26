@@ -165,7 +165,7 @@ DB_DRIVER=sqlite ./verification/scripts/verify-contract.sh <backend>
 **已知未修**（2026-11-25 记录，择机统一处理）：
 
 - **多标签页刷新互相作废令牌**：refresh token 存 localStorage、单飞只在本标签页内生效的实现（React 参考与 vue / angular / svelte / solid / next），新标签页轮换后，旧标签页用旧令牌刷新会被判为重放 → 整族吊销 → 全部登出。nuxt 已用 Web Locks + `storage` 事件修复，可作参照。
-- **启动即刷新**：React / next 2.0 启动时主动 `refreshMe()`，每次整页加载都会轮换一次 refresh token，重新引入了 1.x「整页 reload 误登出」的窗口（`docs/dev-notes.md` §3.7）。nuxt 已恢复惰性刷新。
+- **启动即刷新**：React 参考与 vue / angular / svelte / solid（四家照搬了 React 根组件的启动逻辑：登录态恢复后有 refresh token 就调一次 `refreshMe()`），以及 next 2.0，启动时都会主动请求 `/me`。整页加载后 access token 已不在内存，这个请求必然先 401 再 refresh，每次整页加载都会轮换一次 refresh token，重新引入了 1.x「整页 reload 误登出」的窗口（`docs/dev-notes.md` §3.7）。nuxt 已恢复惰性刷新。（2026-11-26 写前端对比时核对源码后更正：原先只记了 React / next。）
 - nuxt 评审的低优先级项（SQLite 双连接写锁、详情页登录后补取失败替换正文、广场计数失败沿用旧数字等）见 nuxt README。
 
 ## 6. 任务提示词模板
