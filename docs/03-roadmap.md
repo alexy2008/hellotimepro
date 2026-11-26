@@ -32,6 +32,11 @@
                       M5 全端扩散（复用 20 实现之后）
                       ├─ 桌面：Tauri · Electron · SwiftUI · WinUI 3 · Qt/PySide · Flutter
                       └─ 移动：React Native · iOS · Android · Flutter · 微信小程序
+                                   │
+                                   ▼
+                      M6 桌面端重构（规划中）
+                      ├─ 桌面 APP：Electron · Tauri · Wails · pywebview · Deno desktop（薄壳内嵌 5 前端）
+                      └─ 桌面 Admin：SwiftUI · WinUI 3 · Qt/PySide · Flutter（原生管理员系统）
 ```
 
 每个扩散阶段以**参考实现的行为**为事实基准，新实现须通过契约验证才算合格。
@@ -672,6 +677,91 @@
 - 端到端：`hello start wechat` → DevTools `cli open --project` 打开工程 → 用户在工具里点「编译」→ fastapi 日志新增 `GET /api/v1/avatars 200`、`GET /api/v1/plaza/capsules?...&pageSize=15 200`、`GET /api/v1/health 200`、`GET /api/v1/capsules/{code} 200`，广场→详情导航链路打通；头像 PNG 在模拟器里正确渲染（用户目验确认）。
 - 待补：小程序自动化测试（miniprogram-automator）核心旅程。移动端 5 个实现（ios/android/flutter-mobile/react-native/wechat）至此**全部落地**。
 
+### M6 · 桌面端重构：桌面 APP + 桌面 Admin（规划中）
+
+**状态**：📝 规划已定（2026-11-26），未开工。M5 桌面端「Web 壳 + 原生复刻 Web 界面」的定位调整为两组：
+
+- **桌面 APP**：只用**薄封装现有前端**的 Web 壳，**不复制前端代码**；每个壳内嵌一个不同的前端，5 壳对 5 前端。
+- **桌面 Admin**：原生 UI **不再复刻 Web 界面**，改为开发一套**管理员系统**，发挥原生桌面的长处（数据表格、多窗口、原生菜单/快捷键、图表、本地文件导出）。
+
+**调整动机**：M5 的原生桌面端（swiftui / flutter / qt-pyside / winui3）把 Web 页面在原生里重画一遍，与 Web 实现的对比信息重复、维护成本高（2.0 升级后这四端仍停在 1.x）；而 Web 壳本就该薄——壳直接加载现有前端，前端升级到 2.0 时壳自动跟上。
+
+#### 桌面 APP（`desktop/`，5 个 Web 壳）
+
+| 壳 | 内嵌前端 | 壳层哲学 | 原生桥 | 呼应后端 |
+|---|---|---|---|---|
+| `electron` | `frontends/angular` | 自带 Chromium + Node 主进程 | `contextBridge` + IPC → Node `fs` | nest（Node） |
+| `tauri` | `frontends/react-ts` | Rust + 系统 WebView | `#[tauri::command]` | axum（Rust） |
+| `wails` | `frontends/vue3-ts` | Go + 系统 WebView（**用 v3**：v2 只支持单窗口，壳层功能需要多窗口） | Go 方法绑定（生成 JS 绑定） | gin（Go） |
+| `pywebview` | `frontends/solid` | Python + 系统 WebView | `js_api` 暴露 Python 类 | fastapi（Python） |
+| `deno-desktop` | `frontends/svelte` | TS + 系统 WebView / CEF **一参切换** | `Deno.BrowserWindow.bind`（进程内通道，非 IPC） | — |
+
+> 光谱：Electron「什么都自带」→ Tauri / Wails / pywebview「借系统 WebView + 各自原生语言桥」→ Deno desktop「同一份代码在系统 WebView 与自带 Chromium 间切换」。五种桥接模型各不相同，构成承重对比。
+>
+> 落选：NW.js（与 Electron 同类）、Electrobun（生态未稳）、Photino（C# 已由 winui3 Admin 覆盖）、Neutralinojs（与 Deno desktop 同属纯 JS 路线，后者运行时更完整，且有引擎切换这一独有教学点）。
+
+**不复制前端代码的规则**
+
+1. **dev 模式**：壳的 `./run` 拉起被内嵌前端的 dev server，壳窗口加载该 URL（沿用现有 electron/tauri 模型）；前端自带的 `/api → :9080` 代理原样复用，壳不碰 API 契约。
+2. **生产构建**：壳的 `./build` 先在被内嵌前端目录执行其构建，再交给壳的打包工具。Tauri `frontendDist`、Electron `loadFile` 可直接指向 `../../frontends/<x>/dist`。**注意 `/api` 路由**：dev 模式靠前端 dev server 的代理把 `/api` 转到 `:9080`，打包后页面从 `file://` 或壳的自定义协议加载，相对路径 `/api` 无处可去——各壳需自己把 `/api/*` 转发到后端（Electron `protocol.handle`、Tauri 自定义协议、Wails AssetServer 中间件、pywebview 内置 HTTP 服务器、Deno `Deno.serve` 处理函数），这本身也是一个壳层对比点。
+3. **Wails 例外**：Go 的 `//go:embed` **拒绝软链**（`cannot embed irregular file`）也**拒绝 `..` 路径**（`invalid pattern syntax`），2026-11-26 用 Go 1.21 实测确认。故 `./build` 现编现拷：`npm run build` → 同步到 `desktop/wails/frontend/dist`（gitignored，永不提交）→ `wails build`。拷的是每次构建现场生成的产物而非源码，不会漂移；Tauri / electron-builder 其实也在打包时做同样的拷贝，只是工具代劳——可作为对比文档的一个点。
+4. **前端零改动**：壳不得为适配自己而修改被内嵌前端；壳专属能力只经桥暴露，前端不感知壳的存在（沿用 2026-08-06「不反向改造内嵌前端」的决定）。
+5. **只靠 spec 钩子读页面**：壳需要页面信息时，只通过注入脚本读 `spec/ui/testids.md` 规定的钩子（与 UI 冒烟同一套黑盒视角），不依赖任何前端内部实现。
+
+**壳层功能（五壳统一，替代 M5 的「导出应用信息」）**
+
+导出对话框与关于窗都是壳**自有的小窗口**（壳自己的 HTML，不属于被内嵌前端），顺带演示各壳的多窗口；五壳界面与行为一致，差异只落在壳层代码。**壳层不发任何网络请求**——需要的胶囊数据都在主窗口页面里取，Tauri 因此也不必引入 reqwest。
+
+1. **导出胶囊**（菜单「胶囊 → 导出胶囊…」，`CmdOrCtrl+E`）
+   - 弹出导出对话框：胶囊码输入框 + 格式选择（JSON / Markdown / 卡片图 PNG）+「导出」「取消」。
+   - 胶囊码预填优先级：① 当前主窗口在胶囊页——注入脚本读 `[data-testid=capsule-detail]` 或封存回执 `[data-testid=sealed-receipt]` 的 `data-code`；② 剪贴板文本是胶囊码——去首尾空白后匹配 `^[A-Z0-9]{8}$`，或是含 `/capsules/<code>` 的链接（详情页「复制链接」的产物）时从中提取；③ 都没有则留空，由用户手输。对话框内即时校验码格式。
+   - **先导航、再从页面取**：确认后，若主窗口不在该胶囊页，壳把主窗口加载到 `<前端源>/capsules/<code>`，等待 `[data-testid=capsule-detail]`（找到）或 `[data-testid=detail-not-found]`（提示「查无此胶囊」，留在对话框）出现，超时也在对话框里提示。导出结束后主窗口就停在这枚胶囊上，用户看得到导出的是哪一枚。
+   - **JSON / Markdown 的数据**：由注入主窗口的脚本在页面里请求 `fetch('/api/v1/capsules/<code>')`（与页面同源，走前端自己的 `/api` 路由；契约标注 `security: []`，凭码即可见，**不涉及鉴权**），结果经桥交回壳。不直接从 DOM 抄：spec 钩子只覆盖码、状态、标题、正文、收藏数，以及未开启时的开启时间，缺创建者、创建时间和已开启胶囊的开启时间；为此改 `testids.md` 又会要求五个前端和全栈都跟着改，违背「前端零改动」。未到开启时间的胶囊 `content=null`，照常导出元信息并注明未开启。
+   - **卡片图（PNG）的数据**：注入 DOM 转图片脚本（html-to-image 一类，库放在壳目录、不进前端），把主窗口里的 `[data-testid=capsule-detail]` 节点渲染成 PNG，经桥交回壳。皮肤与明暗主题就是用户当前看到的。不用系统截图：macOS 截取窗口需要用户去系统设置开「屏幕录制」权限。风险：2.0 皮肤的纹理、滤镜、毛玻璃与网页字体未必能像素级还原，目标是「胶囊码与标题清晰可读」。
+   - 落盘：原生保存对话框（默认文件名 `capsule-<code>.json|md|png`）→ 壳语言写文件。
+   - **离开当前页的代价**：导航会让主窗口离开当前页面。若主窗口在 `/create` 且已填了内容，对话框先提示「将离开创建页，未封存的内容会丢失」，用户确认后才导航。导航用壳的「加载 URL」整页刷新（不依赖各前端路由的内部实现），前端会用 localStorage 里的 refresh token 自行恢复登录态，这是前端自己的正常流程，不会出现壳越权刷新导致的误登出。
+   - 「导出我的全部胶囊」不做：access token 只在前端内存，壳自行 refresh 会轮换令牌导致前端误登出（见 2026-08-06 决定）。
+2. **关于本壳**（菜单「帮助 → 关于本壳」，macOS 放应用菜单）
+   - 被内嵌前端自己的关于页已展示前端 + 后端技术栈；原生关于窗**只展示壳层**，两者互补。
+   - 内容：壳名与版本、渲染引擎及其版本（Chromium / WKWebView / WebView2 / WebKitGTK / CEF）、壳语言与运行时版本、桥接模型、被内嵌前端（目录与 `package.json` 版本，构建时读入）、当前加载 URL、平台与架构。不显示后端连接状态。
+   - 有原生关于面板的壳（如 Electron `setAboutPanelOptions`、Tauri `AboutMetadata`、Wails `mac.AboutInfo`）在技术指南里对照说明，但统一用壳自有窗口呈现，保证五壳信息量一致。
+
+落地时需实测：各壳读剪贴板的方式（Electron `clipboard`、Tauri clipboard-manager 插件、Wails runtime、pywebview 无内置需 Python 侧方案、Deno 待查），以及 macOS 新版的剪贴板隐私提示是否会在程序读取剪贴板时弹出；各壳向主窗口注入脚本并取回返回值的方式（Electron `executeJavaScript`、pywebview `evaluate_js` 可直接取值；Tauri / Wails 的 eval 无返回值，需经桥回传，异步的 `fetch` 结果同样经桥回传）；各壳如何等待页面元素出现（注入脚本轮询或 `MutationObserver`，超时回报）；Wails v3 落地时是否已出正式版。
+
+**端口**：沿用 7190–7199 段（7192 已被 react-native 占用）：electron 7190、tauri 7191、wails 7193、pywebview 7194、deno-desktop 7195——即被内嵌前端 dev server 在该壳下的端口，`hello` 仍「探端口即就绪」。
+
+**验证**：内嵌的是已过 2.0 UI 冒烟的前端，壳层验证 = `./build` 绿 + `hello start <壳>` 后被内嵌前端页面加载、后端日志出现 `plaza/capsules` 等 200 + 原生桥导出成功。Electron 可选接 Playwright `_electron` 跑 UI 冒烟子集。
+
+**风险**：Deno desktop 自 Deno 2.9.0（2026-06）引入，官方标注**实验性**——锁定版本、技术指南注明「前沿观察」、排五壳最后；纯 Vite SPA 非其官方主路径（需几行 `Deno.serve` 托管 `dist/`），能否引用仓库外路径 / 跟随软链文档未写，落地时先实测；系统 WebView 后端下无 DevTools（仅 CEF 有）。
+
+**落地顺序**：electron（改内嵌 angular）→ tauri（改内嵌 react）→ wails → pywebview → deno-desktop。
+
+#### 桌面 Admin（原生管理员系统）
+
+| 实现 | 平台 / 技术 | 原生长处落点 |
+|---|---|---|
+| `swiftui` | macOS · SwiftUI | `Table`、Swift Charts、多窗口、菜单栏命令 |
+| `winui3` | Windows · WinUI 3（远程构建） | ListView / DataGrid、Fluent 导航视图 |
+| `qt-pyside` | Linux / 跨平台 · QML + PySide6 | QML `TableView`、Python 侧数据处理 |
+| `flutter` | 跨平台自绘 · Dart | `DataTable` / 分页表格、桌面键鼠交互 |
+
+M5 时期这四端复刻 Web 界面的 1.x 代码随 Admin 落地退役（留存在 git 历史）。
+
+**后端方案（推荐，待确认）**：在 `spec/` 新增 `/api/v1/admin/*` 契约与独立的 `verify-admin-contract.sh`，fastapi 先做参考实现，再铺到 10 个后端；全栈只服务普通用户，不实现 admin。理由：保住「`:9080` 随时切后端」的不变量。备选——仅 fastapi 实现（改动最小，但切后端后 Admin 失效）；Admin 直连数据库（绕过 `favorite_count` 冗余计数与级联删除等业务规则，且四种语言要各接 PG/SQLite 驱动，不推荐）。
+
+**MVP 范围（推荐，待确认）**：独立 `admins` 表 + 管理员登录（JWT 带 admin scope），**现有 `users` 表与用户端接口零改动**。功能：仪表盘（用户数 / 胶囊数 / 增长趋势）、用户列表与搜索、强制下线（复用已有 `refresh_tokens.revoked`）、胶囊巡查与删除、导出 CSV。**封禁用户**需给 `users` 加字段且改所有实现的登录逻辑，放第二期。
+
+**前置工作**
+
+1. **解开 Flutter 同源耦合**：`desktop/flutter` 与 `mobile/flutter` 现为同一份 `lib/`，桌面改 Admin 会直接弄坏移动端。须先把工程实体挪到 `mobile/flutter`，`desktop/flutter` 新建 Admin 工程；代价是放弃「一码多端」演示点，移动端不受影响。`mobile/ios` 的逻辑层是拷贝改写、未共享，不受影响。
+2. **需求文档**：`01-requirements.md` 现写「移除管理员」「没有管理员角色」「管理员后台、用户封禁」不做——Admin 方案确认后改写为「用户端无管理员角色；管理员系统仅由桌面 Admin 消费」。
+
+#### 待决项
+
+1. Admin 后端方案：全部 10 个后端实现 admin 契约（推荐）/ 仅 fastapi / 直连数据库。
+2. Admin MVP 范围是否如上，封禁是否放第二期。
+3. Flutter 解耦方式：工程实体挪到 `mobile/flutter`（推荐），还是保留同源、Admin 另起目录名。
+
 ## 4. 并行策略
 
 - `main` 分支永远可运行
@@ -707,6 +797,9 @@ M2 6 个实现可以完全并行。M3 后端较多，建议按上述顺序投入
 | 原生端验证工具链碎片化（M5） | 高 | 不强求 25 条平移；定义 ~6 条核心旅程子集，按平台选 XCUITest/Maestro/automator；性价比低者人工 + 截图留证 |
 | 各端令牌与 `tokens.json` 漂移（M5） | 中 | codegen 统一生成 + `verify-design-tokens` 扩展拦截 |
 | 桌面/移动布局强行共享导致两头不讨好（M5） | 中 | 分层共享：仅契约/令牌/逻辑共享，布局按 Web 桌面原型 vs `mobile.html` 各自对标 |
+| Deno desktop 实验性，升级破坏（M6） | 中 | 锁版本；排五壳最后；技术指南标注「前沿观察」 |
+| Wails `go:embed` 不能引用仓库外前端产物（M6） | 已确认 | `./build` 现编现拷到 gitignored 目录，不提交、不复制源码 |
+| Admin 契约铺到 10 个后端工作量大（M6） | 中 | fastapi 先行 + 独立 admin 契约套件；MVP 避开 `users` 表改动 |
 
 ## 7. 估算与节奏
 
@@ -758,3 +851,6 @@ M2 6 个实现可以完全并行。M3 后端较多，建议按上述顺序投入
 | 鉴权版「导出我的胶囊」还做吗？ | 否（2026-08-06 取消）。原生桥教学点已由「导出应用信息」在 Electron/Tauri 各演示一次，鉴权版需反向改造内嵌前端却不增加新对比信息；桥的挂载点保留 |
 | WinUI 3 Windows 环境？ | 用自有 Windows 机构建验证，排 M5 最后 |
 | 微信小程序 AppID？ | 本地调试用「测试号」即可；真机扫码才注册个人免费 AppID |
+| 桌面端如何重新分组？ | 2026-11-26：拆为「桌面 APP」与「桌面 Admin」（M6）。APP 只做 Web 薄壳、不复制前端代码，5 壳对 5 前端：Electron→angular、Tauri→react-ts、Wails→vue3-ts、pywebview→solid、Deno desktop→svelte；原生端不再复刻 Web 界面，改做管理员系统 |
+| M6 桌面 APP 壳层做什么功能？ | 2026-11-26：五壳统一做「导出胶囊」（对话框预填：当前胶囊页 → 剪贴板 → 留空，可手输；JSON / Markdown / 卡片图 PNG；主窗口先导航到该胶囊页，再由注入脚本在页面里取数据或把详情节点转成图，壳层不发网络请求，不用系统截图）与「关于本壳」原生窗（只展示壳层技术信息，不显示后端状态，与前端关于页互补），替代 M5 的「导出应用信息」；深链因需改系统设置不做 |
+| Wails 能用软链引用前端产物吗？ | 否。`go:embed` 拒绝软链与 `..` 路径（Go 1.21 实测），生产构建在 `./build` 里现编现拷到 gitignored 目录 |
