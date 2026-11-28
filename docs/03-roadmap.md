@@ -36,7 +36,7 @@
                                    ▼
                       M6 桌面端重构（规划中）
                       ├─ 桌面 APP：Electron · Tauri · Wails · pywebview · Deno desktop（薄壳内嵌 5 前端）
-                      └─ 桌面 Admin：SwiftUI · WinUI 3 · Qt/PySide · Flutter（原生管理员系统）
+                      └─ 管理控制台 Admin：React Web + SwiftUI · WinUI 3 · Qt/PySide · Flutter（admin/，见 06-admin-console）
 ```
 
 每个扩散阶段以**参考实现的行为**为事实基准，新实现须通过契约验证才算合格。
@@ -682,7 +682,7 @@
 **状态**：📝 规划已定（2026-11-26），未开工。M5 桌面端「Web 壳 + 原生复刻 Web 界面」的定位调整为两组：
 
 - **桌面 APP**：只用**薄封装现有前端**的 Web 壳，**不复制前端代码**；每个壳内嵌一个不同的前端，5 壳对 5 前端。
-- **桌面 Admin**：原生 UI **不再复刻 Web 界面**，改为开发一套**管理员系统**，发挥原生桌面的长处（数据表格、多窗口、原生菜单/快捷键、图表、本地文件导出）。
+- **桌面 Admin**：原生 UI **不再复刻 Web 界面**，改为开发一套**管理员系统**，发挥原生桌面的长处（数据表格、多窗口、原生菜单/快捷键、图表、本地文件导出）。2026-11-28 扩展为管理控制台（React Web + 4 原生，均在 `admin/`），见下文与 `docs/06-admin-console.md`。
 
 **调整动机**：M5 的原生桌面端（swiftui / flutter / qt-pyside / winui3）把 Web 页面在原生里重画一遍，与 Web 实现的对比信息重复、维护成本高（2.0 升级后这四端仍停在 1.x）；而 Web 壳本就该薄——壳直接加载现有前端，前端升级到 2.0 时壳自动跟上。
 
@@ -736,31 +736,16 @@
 
 **落地顺序**：electron（改内嵌 angular）→ tauri（改内嵌 react）→ wails → pywebview → deno-desktop。
 
-#### 桌面 Admin（原生管理员系统）
+#### 管理控制台 Admin（`admin/`，设计见 `docs/06-admin-console.md`）
 
-| 实现 | 平台 / 技术 | 原生长处落点 |
-|---|---|---|
-| `swiftui` | macOS · SwiftUI | `Table`、Swift Charts、多窗口、菜单栏命令 |
-| `winui3` | Windows · WinUI 3（远程构建） | ListView / DataGrid、Fluent 导航视图 |
-| `qt-pyside` | Linux / 跨平台 · QML + PySide6 | QML `TableView`、Python 侧数据处理 |
-| `flutter` | 跨平台自绘 · Dart | `DataTable` / 分页表格、桌面键鼠交互 |
+> 2026-11-28 重新设计，**取代**原「10 个后端各实现 `/api/v1/admin/*`、MVP 只管业务」的预案。
 
-M5 时期这四端复刻 Web 界面的 1.x 代码随 Admin 落地退役（留存在 git 历史）。
-
-**后端方案（推荐，待确认）**：在 `spec/` 新增 `/api/v1/admin/*` 契约与独立的 `verify-admin-contract.sh`，fastapi 先做参考实现，再铺到 10 个后端；全栈只服务普通用户，不实现 admin。理由：保住「`:9080` 随时切后端」的不变量。备选——仅 fastapi 实现（改动最小，但切后端后 Admin 失效）；Admin 直连数据库（绕过 `favorite_count` 冗余计数与级联删除等业务规则，且四种语言要各接 PG/SQLite 驱动，不推荐）。
-
-**MVP 范围（推荐，待确认）**：独立 `admins` 表 + 管理员登录（JWT 带 admin scope），**现有 `users` 表与用户端接口零改动**。功能：仪表盘（用户数 / 胶囊数 / 增长趋势）、用户列表与搜索、强制下线（复用已有 `refresh_tokens.revoked`）、胶囊巡查与删除、导出 CSV。**封禁用户**需给 `users` 加字段且改所有实现的登录逻辑，放第二期。
-
-**前置工作**
-
-1. **解开 Flutter 同源耦合**：`desktop/flutter` 与 `mobile/flutter` 现为同一份 `lib/`，桌面改 Admin 会直接弄坏移动端。须先把工程实体挪到 `mobile/flutter`，`desktop/flutter` 新建 Admin 工程；代价是放弃「一码多端」演示点，移动端不受影响。`mobile/ios` 的逻辑层是拷贝改写、未共享，不受影响。
-2. **需求文档**：`01-requirements.md` 现写「移除管理员」「没有管理员角色」「管理员后台、用户封禁」不做——Admin 方案确认后改写为「用户端无管理员角色；管理员系统仅由桌面 Admin 消费」。
-
-#### 待决项
-
-1. Admin 后端方案：全部 10 个后端实现 admin 契约（推荐）/ 仅 fastapi / 直连数据库。
-2. Admin MVP 范围是否如上，封禁是否放第二期。
-3. Flutter 解耦方式：工程实体挪到 `mobile/flutter`（推荐），还是保留同源、Admin 另起目录名。
+- **定位**：高于业务应用的管理控制台——业务数据（用户 / 胶囊，管理员可看全文）+ 服务 + 配置 + 数据库 + 日志（审计 / 服务日志 / LLM 统计）。
+- **后端**：唯一一份 `admin/server`（FastAPI + uvicorn），与 hello-ui 同在 `:9090` 一个进程；直连业务库，**10 后端 + 5 全栈零改动**；自有 `data/admin.db` 存管理员、会话与审计。
+- **兼容**：`hello` 命令行与 hello-ui（`/`、`/api/*`）向下兼容，`verify-hello-manager.sh` 为回归门槛。
+- **客户端**（5 个，全部在 `admin/` 下）：`web`（React，参考实现）+ `swiftui` / `winui3` / `qt-pyside` / `flutter`；`desktop/` 只留桌面 APP 五壳。
+- **前置**：Flutter 同源工程挪到 `mobile/flutter`；`desktop/` 废弃的原生目录清理（winui3 远程构建脚本挪到 `admin/winui3` 复用）；`01-requirements.md` 改写「没有管理员」的表述。
+- 阶段 P0–P4 与待决项见设计文档 §9–§10。
 
 ## 4. 并行策略
 
@@ -799,7 +784,7 @@ M2 6 个实现可以完全并行。M3 后端较多，建议按上述顺序投入
 | 桌面/移动布局强行共享导致两头不讨好（M5） | 中 | 分层共享：仅契约/令牌/逻辑共享，布局按 Web 桌面原型 vs `mobile.html` 各自对标 |
 | Deno desktop 实验性，升级破坏（M6） | 中 | 锁版本；排五壳最后；技术指南标注「前沿观察」 |
 | Wails `go:embed` 不能引用仓库外前端产物（M6） | 已确认 | `./build` 现编现拷到 gitignored 目录，不提交、不复制源码 |
-| Admin 契约铺到 10 个后端工作量大（M6） | 中 | fastapi 先行 + 独立 admin 契约套件；MVP 避开 `users` 表改动 |
+| Admin 改造 `hello web` 破坏 hello-ui / 命令行（M6） | 中 | 先建 `verify-hello-manager.sh` 基线，老接口 1:1 迁移，每步跑基线 |
 
 ## 7. 估算与节奏
 

@@ -2,7 +2,7 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> **Multi-agent repo**: Codex / OpenCode / Antigravity also work here. `AGENTS.md` holds the shared working agreements (Chinese, main branch, path-limited commits, no Docker, own-directory only) — they apply to Claude Code too. For 2.0 upgrade tasks read `docs/05-upgrade-2.0.md` (checklists, parallel-agent rules, prompt templates).
+> **Multi-agent repo**: Codex / OpenCode / Antigravity also work here. `AGENTS.md` holds the shared working agreements (Chinese, main branch, path-limited commits, no Docker, own-directory only) — they apply to Claude Code too. For 2.0 upgrade tasks read `docs/05-upgrade-2.0.md` (checklists, parallel-agent rules, prompt templates). For the M6 admin console (`admin/`: one FastAPI backend sharing `:9090` with hello-ui + React web + 4 native clients) read `docs/06-admin-console.md`.
 
 ## Project Overview
 
