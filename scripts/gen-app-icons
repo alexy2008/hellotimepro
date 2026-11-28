@@ -9,9 +9,9 @@
 #
 # 覆盖目标：
 #   mobile/android            → mipmap-*dpi/ic_launcher.png（深底铺满）
-#   desktop/flutter (android) → 同上
-#   desktop/flutter (ios)     → AppIcon.appiconset 全尺寸（iOS 图标禁透明，深底铺满）
-#   desktop/flutter (macos)   → app_icon_*.png（透明底，桌面 dock 惯例）
+#   mobile/flutter/app (android) → 同上
+#   mobile/flutter/app (ios) → AppIcon.appiconset 全尺寸（iOS 图标禁透明，深底铺满）
+#   mobile/flutter/app (macos) → app_icon_*.png（透明底，桌面 dock 惯例）
 #   mobile/ios                → Assets.xcassets/AppIcon.appiconset（1024 单尺寸，Xcode 14+）
 #   mobile/react-native       → icon / splash-icon / favicon / android 自适应前景+背景
 #
@@ -48,15 +48,15 @@ solid() { # <size> <out>
 # ---------- Android 原生 + Flutter Android：mipmap ----------
 for entry in mdpi:48 hdpi:72 xhdpi:96 xxhdpi:144 xxxhdpi:192; do
   dpi=${entry%%:*}; px=${entry##*:}
-  for base in "$ROOT/mobile/android/app/src/main/res" "$ROOT/desktop/flutter/android/app/src/main/res"; do
+  for base in "$ROOT/mobile/android/app/src/main/res" "$ROOT/mobile/flutter/app/android/app/src/main/res"; do
     mkdir -p "$base/mipmap-$dpi"
     render_bg "$px" "$base/mipmap-$dpi/ic_launcher.png"
   done
 done
-echo "✓ android mipmaps（mobile/android + desktop/flutter/android）"
+echo "✓ android mipmaps（mobile/android + mobile/flutter/app/android）"
 
 # ---------- Flutter iOS：AppIcon.appiconset（模板文件名，全深底） ----------
-FIOS="$ROOT/desktop/flutter/ios/Runner/Assets.xcassets/AppIcon.appiconset"
+FIOS="$ROOT/mobile/flutter/app/ios/Runner/Assets.xcassets/AppIcon.appiconset"
 declare -a fios=(
   "Icon-App-20x20@1x:20"  "Icon-App-20x20@2x:40"  "Icon-App-20x20@3x:60"
   "Icon-App-29x29@1x:29"  "Icon-App-29x29@2x:58"  "Icon-App-29x29@3x:87"
@@ -72,7 +72,7 @@ done
 echo "✓ flutter iOS AppIcon.appiconset"
 
 # ---------- Flutter macOS：app_icon_*（透明底，dock 惯例） ----------
-FMAC="$ROOT/desktop/flutter/macos/Runner/Assets.xcassets/AppIcon.appiconset"
+FMAC="$ROOT/mobile/flutter/app/macos/Runner/Assets.xcassets/AppIcon.appiconset"
 for px in 16 32 64 128 256 512 1024; do
   render "$px" "$FMAC/app_icon_$px.png"
 done

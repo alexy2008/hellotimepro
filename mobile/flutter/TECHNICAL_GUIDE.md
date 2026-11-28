@@ -1,5 +1,7 @@
 # HelloTime Pro Flutter 移动端技术手册 —— 一码多端如何落地
 
+> **2026-11-28 工程迁入**：Flutter 工程已从 `desktop/flutter` 迁到本目录的 [`app/`](app)（桌面端废弃，桌面目录改作管理控制台用途，见 `docs/06-admin-console.md`）。下文「一码多端」描述的是迁移前的形态，保留作历史记录；现在 `run` / `build` 直接 cd 到 `./app`，`lib/` 里的宽屏分支仍在但不再有桌面运行目标。
+
 本文面向想了解 **Flutter「一份代码，桌面 + 移动双投影」** 如何工程化的读者。读完你应能回答：
 
 - `desktop/flutter` 与 `mobile/flutter` 到底是不是同一份代码，怎么做到不复制。
@@ -7,7 +9,7 @@
 - 加 iOS/Android 目标要动哪些平台文件、踩哪些坑。
 
 > 逻辑层（Riverpod stores / APIClient / go_router 路由树 / 令牌 codegen）的深度导读见
-> [`../../desktop/flutter/TECHNICAL_GUIDE.md`](../../desktop/flutter/TECHNICAL_GUIDE.md)——本端**就是同一份**，本文只讲移动差异。
+> [`app/TECHNICAL_GUIDE.md`](app/TECHNICAL_GUIDE.md)——本端**就是同一份**，本文只讲移动差异。
 
 ## 1. 「同源」的物理形态
 

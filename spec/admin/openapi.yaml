@@ -1,0 +1,4841 @@
+# HelloTime Pro 管理控制台接口契约（docs/06-admin-console.md）。
+# 首版由 admin/server 导出后人工校订；此后改接口先改本文件，verify-admin-contract.sh 校验路径与方法一致。
+openapi: 3.1.0
+info:
+  title: HelloTime Pro Admin API
+  version: 0.1.0
+  description: |
+    管理控制台接口：业务数据（用户 / 胶囊）+ 运行环境（服务 / 代理 / 配置 / 数据库）+ 日志（审计 / LLM 统计）。
+    设计见 `docs/06-admin-console.md`。
+
+    约定：
+    - 除 `POST /auth/login` 外都需要 `Authorization: Bearer <token>`。SSE 接口同样走请求头（客户端用 fetch 流式读取，不用浏览器 EventSource）。
+    - 响应外壳与业务 spec 相同：成功 `{success: true, data, message, errorCode: null}`；失败见 `ErrorEnvelope`。
+    - JSON 字段 camelCase；时间为 ISO 8601 UTC（`...Z`）；分页参数 `page`（从 1 开始）/ `pageSize`（1–100），返回 `items/page/pageSize/total/totalPages`。
+    - 路径中的 UUID 格式错误返回 422 `VALIDATION_ERROR`；带横线与不带横线的 UUID 都接受。
+    - 所有写操作记审计；查看未开启胶囊的全文也记审计（`capsule.view_sealed`）。
+    - 耗时操作（数据库 init / reset / seed、全部重启）返回 202 和任务对象，进度看 `GET /tasks/{id}` 或事件流。
+
+    事件流 `GET /events`（`text/event-stream`）：`ready`、`service.status {name, from, to}`、`proxy.status {target, ok}`、
+    `task.progress {id, kind, line}`、`task.done {id, kind, status, error}`、`audit.created`（审计条目）；每 15 秒一次 `: keepalive`。
+    实时日志 `GET /services/{name}/logs/stream`：`snapshot {name, content}` → `append {name, text}` / `truncate {name}`。
+servers:
+- url: /admin/api/v1
+  description: 与 hello-ui 同在 :9090（hello web 启动）
+security:
+- bearerAuth: []
+tags:
+- name: 认证与管理员
+  description: 不透明会话令牌，12 小时滑动过期；只有一种管理员角色
+- name: 总览
+  description: 看板数据；日期按本机时区分桶
+- name: 业务数据
+  description: 直连业务库；胶囊内容不可编辑、不打码
+- name: 服务
+  description: 20 个 Web 实现 + :9080 代理；原生端只展示
+- name: 数据库
+  description: 维护操作以后台任务执行，同组互斥
+- name: 配置
+  description: 读写 data/.hello-state.json，与 hello-ui 共享
+- name: 日志与事件
+  description: 审计（只追加）、LLM 统计、任务、SSE 事件流
+paths:
+  /auth/login:
+    post:
+      tags:
+      - 认证与管理员
+      summary: 登录（邮箱 + 密码），返回不透明会话令牌
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+        required: true
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_LoginResult'
+        '401':
+          description: 邮箱或密码错误
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '403':
+          description: 账号已停用
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '429':
+          description: 同一邮箱 1 分钟内失败 5 次（RATE_LIMITED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+      security: []
+  /auth/logout:
+    post:
+      tags:
+      - 认证与管理员
+      summary: 退出登录（当前令牌立即失效）
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_NoneType'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /auth/me:
+    get:
+      tags:
+      - 认证与管理员
+      summary: 当前管理员
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Admin'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /auth/password:
+    post:
+      tags:
+      - 认证与管理员
+      summary: 修改自己的密码（其他会话随之失效）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PasswordChange'
+        required: true
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_NoneType'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /admins:
+    get:
+      tags:
+      - 认证与管理员
+      summary: 管理员列表
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_list_Admin'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    post:
+      tags:
+      - 认证与管理员
+      summary: 添加管理员
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminCreate'
+        required: true
+      responses:
+        '201':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Admin'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /admins/{id}:
+    patch:
+      tags:
+      - 认证与管理员
+      summary: 修改显示名 / 停用 / 启用管理员（不能停用自己）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AdminPatch'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Admin'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /overview:
+    get:
+      tags:
+      - 总览
+      summary: 总览：系统、业务指标、LLM 近 24 小时
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Overview'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /stats/trends:
+    get:
+      tags:
+      - 总览
+      summary: 近 N 天每日新增用户与胶囊（本机时区）
+      parameters:
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 365
+          minimum: 1
+          default: 30
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Trends'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /stats/upcoming-openings:
+    get:
+      tags:
+      - 总览
+      summary: 未来 N 天每日到期的胶囊数
+      parameters:
+      - name: days
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 365
+          minimum: 1
+          default: 30
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_UpcomingOpenings'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /stats/top-capsules:
+    get:
+      tags:
+      - 总览
+      summary: 收藏数最多的胶囊
+      parameters:
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 50
+          minimum: 1
+          default: 10
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_list_CapsuleListItem'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /users:
+    get:
+      tags:
+      - 业务数据
+      summary: 用户列表（搜索邮箱 / 昵称，字面量匹配）
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+      - name: sort
+        in: query
+        required: false
+        schema:
+          enum:
+          - createdAt
+          - email
+          - nickname
+          - capsuleCount
+          - favoriteCount
+          type: string
+          default: createdAt
+      - name: order
+        in: query
+        required: false
+        schema:
+          enum:
+          - asc
+          - desc
+          type: string
+          default: desc
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Page_UserListItem'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /users/{id}:
+    get:
+      tags:
+      - 业务数据
+      summary: 用户详情与统计
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_UserDetail'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    delete:
+      tags:
+      - 业务数据
+      summary: 删除用户（级联删除其胶囊、收藏、会话，并维护他人胶囊的收藏计数）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_UserDeleteResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /users/{id}/capsules:
+    get:
+      tags:
+      - 业务数据
+      summary: 该用户创建的胶囊
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Page_CapsuleListItem'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /users/{id}/favorites:
+    get:
+      tags:
+      - 业务数据
+      summary: 该用户收藏的胶囊
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Page_FavoritedCapsule'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /users/{id}/sessions:
+    get:
+      tags:
+      - 业务数据
+      summary: 该用户的会话（refresh token）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Page_Session'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /users/{id}/revoke-sessions:
+    post:
+      tags:
+      - 业务数据
+      summary: 吊销该用户全部会话（已签发的 access token 过期前仍有效）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_RevokeResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /capsules:
+    get:
+      tags:
+      - 业务数据
+      summary: 胶囊列表（搜索标题 / code；按状态、广场、作者筛选）
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - sealed
+            - opened
+            type: string
+          - type: 'null'
+      - name: inPlaza
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+      - name: ownerId
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+      - name: sort
+        in: query
+        required: false
+        schema:
+          enum:
+          - createdAt
+          - openAt
+          - favoriteCount
+          - title
+          type: string
+          default: createdAt
+      - name: order
+        in: query
+        required: false
+        schema:
+          enum:
+          - asc
+          - desc
+          type: string
+          default: desc
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Page_CapsuleListItem'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /capsules/{id}:
+    get:
+      tags:
+      - 业务数据
+      summary: 胶囊详情（含全文；查看未开启胶囊会记审计 capsule.view_sealed）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_CapsuleDetail'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    patch:
+      tags:
+      - 业务数据
+      summary: 移出 / 恢复广场（胶囊内容不可编辑）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapsulePatch'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_CapsuleDetail'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    delete:
+      tags:
+      - 业务数据
+      summary: 删除胶囊（连同其收藏）
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_CapsuleDeleteResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /capsules/{id}/favorites:
+    get:
+      tags:
+      - 业务数据
+      summary: 收藏了该胶囊的用户
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Page_Favoriter'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /capsules/batch:
+    post:
+      tags:
+      - 业务数据
+      summary: 批量移出 / 恢复广场 / 删除（最多 100 个）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CapsuleBatch'
+        required: true
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_BatchResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /exports/users.csv:
+    get:
+      tags:
+      - 业务数据
+      summary: 导出用户 CSV（筛选同列表）
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+      - name: sort
+        in: query
+        required: false
+        schema:
+          enum:
+          - createdAt
+          - email
+          - nickname
+          - capsuleCount
+          - favoriteCount
+          type: string
+          default: createdAt
+      - name: order
+        in: query
+        required: false
+        schema:
+          enum:
+          - asc
+          - desc
+          type: string
+          default: desc
+      responses:
+        '200':
+          description: CSV（UTF-8 带 BOM），最多 10000 行
+          content:
+            text/csv: {}
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /exports/capsules.csv:
+    get:
+      tags:
+      - 业务数据
+      summary: 导出胶囊 CSV（筛选同列表）
+      parameters:
+      - name: q
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 100
+          - type: 'null'
+      - name: status
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - sealed
+            - opened
+            type: string
+          - type: 'null'
+      - name: inPlaza
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+      - name: ownerId
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            format: uuid
+          - type: 'null'
+      - name: sort
+        in: query
+        required: false
+        schema:
+          enum:
+          - createdAt
+          - openAt
+          - favoriteCount
+          - title
+          type: string
+          default: createdAt
+      - name: order
+        in: query
+        required: false
+        schema:
+          enum:
+          - asc
+          - desc
+          type: string
+          default: desc
+      responses:
+        '200':
+          description: CSV（UTF-8 带 BOM），最多 10000 行
+          content:
+            text/csv: {}
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /services:
+    get:
+      tags:
+      - 服务
+      summary: 服务列表（全部已登记实现）
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_list_Service'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /services/{name}:
+    get:
+      tags:
+      - 服务
+      summary: 服务详情（含健康探测）
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_ServiceDetail'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /services/restart-all:
+    post:
+      tags:
+      - 服务
+      summary: 重启全部运行中的服务（后台任务）
+      responses:
+        '202':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Task'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /services/stop-all:
+    post:
+      tags:
+      - 服务
+      summary: 停止全部 hello 管理的服务
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_ServiceBulkResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /services/{name}/{action}:
+    post:
+      tags:
+      - 服务
+      summary: 启动 / 停止 / 重启 / 停止外部进程（原生端返回 409）
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: action
+        in: path
+        required: true
+        schema:
+          enum:
+          - start
+          - stop
+          - restart
+          - stop-external
+          type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_ServiceActionResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /services/{name}/logs:
+    get:
+      tags:
+      - 服务
+      summary: 服务日志最后 N 行
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: lines
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 2000
+          minimum: 10
+          default: 200
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Logs'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    delete:
+      tags:
+      - 服务
+      summary: 清空服务日志
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_NoneType'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /services/{name}/logs/stream:
+    get:
+      tags:
+      - 服务
+      summary: 实时日志（SSE）
+      parameters:
+      - name: name
+        in: path
+        required: true
+        schema:
+          type: string
+      - name: lines
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 2000
+          minimum: 10
+          default: 100
+      responses:
+        '200':
+          description: SSE：snapshot（最后 N 行）→ append（新增内容）/ truncate（被清空）
+          content:
+            text/event-stream: {}
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /proxy:
+    get:
+      tags:
+      - 服务
+      summary: :9080 代理状态
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Proxy'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+    put:
+      tags:
+      - 服务
+      summary: 切换 :9080 代理指向的后端
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProxyPut'
+        required: true
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_ProxySwitchResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /database:
+    get:
+      tags:
+      - 数据库
+      summary: 业务库状态（驱动、连接、表行数、大小）
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_DatabaseStatus'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /database/test-connection:
+    post:
+      tags:
+      - 数据库
+      summary: 连接测试（不保存；未给的字段沿用已保存配置）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConnectionTest'
+        required: true
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_ConnectionTestResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /database/init:
+    post:
+      tags:
+      - 数据库
+      summary: 初始化表结构（已存在则跳过；后台任务）
+      responses:
+        '202':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Task'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /database/reset:
+    post:
+      tags:
+      - 数据库
+      summary: 重置业务库（需输入库名确认；默认随后导入演示数据；后台任务）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResetRequest'
+        required: true
+      responses:
+        '202':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Task'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /database/seed:
+    post:
+      tags:
+      - 数据库
+      summary: 导入演示数据（后台任务）
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/SeedRequest'
+        required: true
+      responses:
+        '202':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Task'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /config:
+    get:
+      tags:
+      - 配置
+      summary: 当前配置（密码与 API Key 只返回是否已配置）
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Config'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /config/database:
+    put:
+      tags:
+      - 配置
+      summary: 保存业务库配置
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DatabaseConfigPut'
+        required: true
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_ConfigSaveResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /config/llm:
+    put:
+      tags:
+      - 配置
+      summary: 保存大模型配置
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LlmConfigPut'
+        required: true
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_ConfigSaveResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /config/llm/test:
+    post:
+      tags:
+      - 配置
+      summary: 用已保存的配置真实调用一次模型
+      description: 用当前保存的配置真实调用一次模型（Chat Completions，max_tokens=1）。
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_LlmTestResult'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '409':
+          description: 当前状态不允许该操作（CONFLICT）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /audit-logs:
+    get:
+      tags:
+      - 日志与事件
+      summary: 审计日志（倒序）
+      parameters:
+      - name: actorType
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - admin
+            - hello-ui
+            - cli
+            - system
+            type: string
+          - type: 'null'
+      - name: action
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 60
+          - type: 'null'
+          description: 精确匹配；以 .* 结尾按前缀匹配，如 capsule.*
+        description: 精确匹配；以 .* 结尾按前缀匹配，如 capsule.*
+      - name: targetType
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 30
+          - type: 'null'
+      - name: targetId
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 80
+          - type: 'null'
+      - name: since
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: until
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+          - type: 'null'
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Page_AuditEntry'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /llm/stats:
+    get:
+      tags:
+      - 日志与事件
+      summary: LLM 调用统计（解析各后端日志）
+      parameters:
+      - name: hours
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 720
+          minimum: 1
+          default: 24
+      - name: service
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_LlmStats'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /llm/calls:
+    get:
+      tags:
+      - 日志与事件
+      summary: LLM 调用明细
+      parameters:
+      - name: hours
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 720
+          minimum: 1
+          default: 24
+      - name: service
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
+      - name: kind
+        in: query
+        required: false
+        schema:
+          anyOf:
+          - enum:
+            - response
+            - error
+            type: string
+          - type: 'null'
+      - name: page
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          default: 1
+      - name: pageSize
+        in: query
+        required: false
+        schema:
+          type: integer
+          maximum: 100
+          minimum: 1
+          default: 20
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Page_LlmCall'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /tasks:
+    get:
+      tags:
+      - 日志与事件
+      summary: 最近的后台任务
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_list_Task'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /tasks/{id}:
+    get:
+      tags:
+      - 日志与事件
+      summary: 后台任务详情
+      parameters:
+      - name: id
+        in: path
+        required: true
+        schema:
+          type: string
+      responses:
+        '200':
+          description: 成功
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Envelope_Task'
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '404':
+          description: 资源不存在（NOT_FOUND）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+  /events:
+    get:
+      tags:
+      - 日志与事件
+      summary: 统一事件流（SSE）
+      responses:
+        '200':
+          description: SSE：ready / service.status / proxy.status / task.progress / task.done / audit.created，每 15
+            秒一次 keepalive 注释
+          content:
+            text/event-stream: {}
+        '401':
+          description: 未登录或会话已过期（UNAUTHORIZED）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+        '422':
+          description: 参数校验失败（VALIDATION_ERROR，含 details）
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorEnvelope'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      description: POST /auth/login 返回的 token
+  schemas:
+    Admin:
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        displayName:
+          type: string
+        createdAt:
+          type: string
+        lastLoginAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        disabled:
+          type: boolean
+        disabledAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - email
+      - displayName
+      - createdAt
+      - lastLoginAt
+      - disabled
+      - disabledAt
+    AdminCreate:
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          minLength: 3
+        password:
+          type: string
+          maxLength: 128
+          minLength: 8
+        displayName:
+          anyOf:
+          - type: string
+            maxLength: 40
+          - type: 'null'
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - password
+    AdminPatch:
+      properties:
+        displayName:
+          anyOf:
+          - type: string
+            maxLength: 40
+            minLength: 1
+          - type: 'null'
+        disabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+      additionalProperties: false
+      type: object
+    AuditEntry:
+      properties:
+        id:
+          type: integer
+        at:
+          type: string
+        actorType:
+          type: string
+        actorId:
+          anyOf:
+          - type: string
+          - type: 'null'
+        actorLabel:
+          type: string
+        action:
+          type: string
+        targetType:
+          anyOf:
+          - type: string
+          - type: 'null'
+        targetId:
+          anyOf:
+          - type: string
+          - type: 'null'
+        targetLabel:
+          anyOf:
+          - type: string
+          - type: 'null'
+        params: {}
+        result:
+          type: string
+          enum:
+          - ok
+          - error
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - at
+      - actorType
+      - actorId
+      - actorLabel
+      - action
+      - targetType
+      - targetId
+      - targetLabel
+      - params
+      - result
+      - message
+    BatchResult:
+      properties:
+        action:
+          type: string
+        affected:
+          type: integer
+        notFound:
+          items:
+            type: string
+          type: array
+        invalid:
+          items:
+            type: string
+          type: array
+      type: object
+      required:
+      - action
+      - affected
+      - notFound
+      - invalid
+    BusinessOverview:
+      properties:
+        users:
+          type: integer
+        capsules:
+          type: integer
+        sealed:
+          type: integer
+        opened:
+          type: integer
+        inPlaza:
+          type: integer
+        favorites:
+          type: integer
+        todayUsers:
+          type: integer
+        todayCapsules:
+          type: integer
+      type: object
+      required:
+      - users
+      - capsules
+      - sealed
+      - opened
+      - inPlaza
+      - favorites
+      - todayUsers
+      - todayCapsules
+    CapsuleBatch:
+      properties:
+        ids:
+          items:
+            type: string
+          type: array
+          maxItems: 100
+          minItems: 1
+        action:
+          type: string
+          enum:
+          - hide
+          - show
+          - delete
+      additionalProperties: false
+      type: object
+      required:
+      - ids
+      - action
+    CapsuleDeleteResult:
+      properties:
+        deletedFavorites:
+          type: integer
+      type: object
+      required:
+      - deletedFavorites
+    CapsuleDetail:
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        contentPreview:
+          anyOf:
+          - type: string
+          - type: 'null'
+        contentLength:
+          type: integer
+        owner:
+          $ref: '#/components/schemas/OwnerBrief'
+        openAt:
+          type: string
+        createdAt:
+          type: string
+        inPlaza:
+          type: boolean
+        favoriteCount:
+          type: integer
+        isOpened:
+          type: boolean
+        content:
+          type: string
+        updatedAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - code
+      - title
+      - contentPreview
+      - contentLength
+      - owner
+      - openAt
+      - createdAt
+      - inPlaza
+      - favoriteCount
+      - isOpened
+      - content
+      - updatedAt
+    CapsuleListItem:
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        contentPreview:
+          anyOf:
+          - type: string
+          - type: 'null'
+        contentLength:
+          type: integer
+        owner:
+          $ref: '#/components/schemas/OwnerBrief'
+        openAt:
+          type: string
+        createdAt:
+          type: string
+        inPlaza:
+          type: boolean
+        favoriteCount:
+          type: integer
+        isOpened:
+          type: boolean
+      type: object
+      required:
+      - id
+      - code
+      - title
+      - contentPreview
+      - contentLength
+      - owner
+      - openAt
+      - createdAt
+      - inPlaza
+      - favoriteCount
+      - isOpened
+    CapsulePatch:
+      properties:
+        inPlaza:
+          type: boolean
+      additionalProperties: false
+      type: object
+      required:
+      - inPlaza
+    Config:
+      properties:
+        database:
+          $ref: '#/components/schemas/DatabaseConfig'
+        llm:
+          $ref: '#/components/schemas/LlmConfig'
+        envOverrides:
+          items:
+            type: string
+          type: array
+      type: object
+      required:
+      - database
+      - llm
+      - envOverrides
+    ConfigSaveResult:
+      properties:
+        config:
+          $ref: '#/components/schemas/Config'
+        message:
+          type: string
+        restartRequired:
+          items:
+            type: string
+          type: array
+      type: object
+      required:
+      - config
+      - message
+      - restartRequired
+    ConnectionTest:
+      properties:
+        driver:
+          anyOf:
+          - type: string
+            enum:
+            - postgres
+            - sqlite
+          - type: 'null'
+        pgHost:
+          anyOf:
+          - type: string
+            maxLength: 255
+          - type: 'null'
+        pgPort:
+          anyOf:
+          - type: integer
+            maximum: 65535.0
+            minimum: 1.0
+          - type: 'null'
+        pgDb:
+          anyOf:
+          - type: string
+            maxLength: 63
+          - type: 'null'
+        pgUser:
+          anyOf:
+          - type: string
+            maxLength: 63
+          - type: 'null'
+        pgPass:
+          anyOf:
+          - type: string
+            maxLength: 256
+          - type: 'null'
+        sqlitePath:
+          anyOf:
+          - type: string
+            maxLength: 1024
+          - type: 'null'
+      additionalProperties: false
+      type: object
+    ConnectionTestResult:
+      properties:
+        ok:
+          type: boolean
+        driver:
+          type: string
+        url:
+          type: string
+        latencyMs:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        schemaPresent:
+          type: boolean
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - ok
+      - driver
+      - url
+      - latencyMs
+      - schemaPresent
+      - error
+    DatabaseConfig:
+      properties:
+        driver:
+          type: string
+          enum:
+          - postgres
+          - sqlite
+        pgHost:
+          type: string
+        pgPort:
+          type: integer
+        pgDb:
+          type: string
+        pgUser:
+          type: string
+        pgPassConfigured:
+          type: boolean
+        sqlitePath:
+          type: string
+      type: object
+      required:
+      - driver
+      - pgHost
+      - pgPort
+      - pgDb
+      - pgUser
+      - pgPassConfigured
+      - sqlitePath
+    DatabaseConfigPut:
+      properties:
+        driver:
+          anyOf:
+          - type: string
+            enum:
+            - postgres
+            - sqlite
+          - type: 'null'
+        pgHost:
+          anyOf:
+          - type: string
+            maxLength: 255
+            minLength: 1
+          - type: 'null'
+        pgPort:
+          anyOf:
+          - type: integer
+            maximum: 65535.0
+            minimum: 1.0
+          - type: 'null'
+        pgDb:
+          anyOf:
+          - type: string
+            maxLength: 63
+            minLength: 1
+          - type: 'null'
+        pgUser:
+          anyOf:
+          - type: string
+            maxLength: 63
+            minLength: 1
+          - type: 'null'
+        pgPass:
+          anyOf:
+          - type: string
+            maxLength: 256
+          - type: 'null'
+        clearPgPass:
+          type: boolean
+          default: false
+        sqlitePath:
+          anyOf:
+          - type: string
+            maxLength: 1024
+            minLength: 1
+          - type: 'null'
+      additionalProperties: false
+      type: object
+    DatabaseStatus:
+      properties:
+        driver:
+          type: string
+        url:
+          type: string
+        name:
+          type: string
+        source:
+          type: string
+          enum:
+          - env
+          - state
+        backend:
+          anyOf:
+          - type: string
+          - type: 'null'
+        reachable:
+          type: boolean
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+        latencyMs:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        schemaPresent:
+          type: boolean
+        tables:
+          items:
+            $ref: '#/components/schemas/TableCount'
+          type: array
+        sizeBytes:
+          anyOf:
+          - type: integer
+          - type: 'null'
+      type: object
+      required:
+      - driver
+      - url
+      - name
+      - source
+      - backend
+      - reachable
+      - error
+      - latencyMs
+      - schemaPresent
+      - tables
+      - sizeBytes
+    DayCount:
+      properties:
+        date:
+          type: string
+        count:
+          type: integer
+      type: object
+      required:
+      - date
+      - count
+    DbBrief:
+      properties:
+        driver:
+          type: string
+        name:
+          type: string
+        reachable:
+          type: boolean
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - driver
+      - name
+      - reachable
+      - error
+    Envelope_Admin:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Admin'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_BatchResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/BatchResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_CapsuleDeleteResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/CapsuleDeleteResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_CapsuleDetail:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/CapsuleDetail'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Config:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Config'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_ConfigSaveResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/ConfigSaveResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_ConnectionTestResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/ConnectionTestResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_DatabaseStatus:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/DatabaseStatus'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_LlmStats:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/LlmStats'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_LlmTestResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/LlmTestResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_LoginResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/LoginResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Logs:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Logs'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_NoneType:
+      properties:
+        success:
+          type: boolean
+        data:
+          type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Overview:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Overview'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Page_AuditEntry:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Page_AuditEntry'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Page_CapsuleListItem:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Page_CapsuleListItem'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Page_FavoritedCapsule:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Page_FavoritedCapsule'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Page_Favoriter:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Page_Favoriter'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Page_LlmCall:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Page_LlmCall'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Page_Session:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Page_Session'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Page_UserListItem:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Page_UserListItem'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Proxy:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Proxy'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_ProxySwitchResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/ProxySwitchResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_RevokeResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/RevokeResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_ServiceActionResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/ServiceActionResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_ServiceBulkResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/ServiceBulkResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_ServiceDetail:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/ServiceDetail'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Task:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Task'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_Trends:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/Trends'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_UpcomingOpenings:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/UpcomingOpenings'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_UserDeleteResult:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/UserDeleteResult'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_UserDetail:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - $ref: '#/components/schemas/UserDetail'
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_list_Admin:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/Admin'
+            type: array
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_list_CapsuleListItem:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/CapsuleListItem'
+            type: array
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_list_Service:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/Service'
+            type: array
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    Envelope_list_Task:
+      properties:
+        success:
+          type: boolean
+        data:
+          anyOf:
+          - items:
+              $ref: '#/components/schemas/Task'
+            type: array
+          - type: 'null'
+        message:
+          anyOf:
+          - type: string
+          - type: 'null'
+        errorCode:
+          anyOf:
+          - type: string
+            enum:
+            - VALIDATION_ERROR
+            - UNAUTHORIZED
+            - FORBIDDEN
+            - NOT_FOUND
+            - CONFLICT
+            - RATE_LIMITED
+            - BAD_REQUEST
+            - INTERNAL_ERROR
+          - type: 'null'
+      type: object
+      required:
+      - success
+    ErrorCode:
+      type: string
+      enum:
+      - VALIDATION_ERROR
+      - UNAUTHORIZED
+      - FORBIDDEN
+      - NOT_FOUND
+      - CONFLICT
+      - RATE_LIMITED
+      - BAD_REQUEST
+      - INTERNAL_ERROR
+    ErrorEnvelope:
+      type: object
+      required:
+      - success
+      - data
+      - message
+      - errorCode
+      description: 所有失败响应的外壳（与业务 spec 的 ErrorEnvelope 相同）
+      properties:
+        success:
+          const: false
+        data:
+          type: 'null'
+        message:
+          type: string
+        errorCode:
+          $ref: '#/components/schemas/ErrorCode'
+        details:
+          type: array
+          description: 仅 VALIDATION_ERROR 时出现，逐字段说明
+          items:
+            type: object
+            required:
+            - field
+            - message
+            properties:
+              field:
+                type: string
+              message:
+                type: string
+    FavoritedCapsule:
+      properties:
+        id:
+          type: string
+        code:
+          type: string
+        contentPreview:
+          anyOf:
+          - type: string
+          - type: 'null'
+        contentLength:
+          type: integer
+        owner:
+          $ref: '#/components/schemas/OwnerBrief'
+        openAt:
+          type: string
+        createdAt:
+          type: string
+        inPlaza:
+          type: boolean
+        favoriteCount:
+          type: integer
+        isOpened:
+          type: boolean
+        favoritedAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - code
+      - title
+      - contentPreview
+      - contentLength
+      - owner
+      - openAt
+      - createdAt
+      - inPlaza
+      - favoriteCount
+      - isOpened
+      - favoritedAt
+    Favoriter:
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        nickname:
+          type: string
+        avatarId:
+          type: string
+        favoritedAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - email
+      - nickname
+      - avatarId
+      - favoritedAt
+    Health:
+      properties:
+        ok:
+          type: boolean
+        latencyMs:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        version:
+          anyOf:
+          - type: string
+          - type: 'null'
+        data: {}
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - ok
+    LlmCall:
+      properties:
+        service:
+          type: string
+        kind:
+          type: string
+          enum:
+          - response
+          - error
+        at:
+          type: string
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+        url:
+          anyOf:
+          - type: string
+          - type: 'null'
+        elapsedMs:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        tokens:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        status:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - service
+      - kind
+      - at
+      - model
+      - url
+      - elapsedMs
+      - tokens
+      - status
+      - error
+    LlmConfig:
+      properties:
+        enabled:
+          type: boolean
+        provider:
+          type: string
+        baseUrl:
+          type: string
+        model:
+          type: string
+        timeoutMs:
+          type: integer
+        userAgent:
+          type: string
+        apiKeyConfigured:
+          type: boolean
+      type: object
+      required:
+      - enabled
+      - provider
+      - baseUrl
+      - model
+      - timeoutMs
+      - userAgent
+      - apiKeyConfigured
+    LlmConfigPut:
+      properties:
+        enabled:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        provider:
+          anyOf:
+          - type: string
+            maxLength: 40
+            minLength: 1
+          - type: 'null'
+        baseUrl:
+          anyOf:
+          - type: string
+            maxLength: 500
+            minLength: 1
+          - type: 'null'
+        model:
+          anyOf:
+          - type: string
+            maxLength: 120
+            minLength: 1
+          - type: 'null'
+        apiKey:
+          anyOf:
+          - type: string
+            maxLength: 500
+          - type: 'null'
+        clearApiKey:
+          type: boolean
+          default: false
+        timeoutMs:
+          anyOf:
+          - type: integer
+            maximum: 60000.0
+            minimum: 1000.0
+          - type: 'null'
+        userAgent:
+          anyOf:
+          - type: string
+            maxLength: 200
+          - type: 'null'
+      additionalProperties: false
+      type: object
+    LlmGroup:
+      properties:
+        calls:
+          type: integer
+        ok:
+          type: integer
+        errors:
+          type: integer
+        successRate:
+          anyOf:
+          - type: number
+          - type: 'null'
+        p50Ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        p95Ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        tokens:
+          type: integer
+        service:
+          anyOf:
+          - type: string
+          - type: 'null'
+        model:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - calls
+      - ok
+      - errors
+      - successRate
+      - p50Ms
+      - p95Ms
+      - tokens
+    LlmStats:
+      properties:
+        hours:
+          type: integer
+        service:
+          anyOf:
+          - type: string
+          - type: 'null'
+        totals:
+          $ref: '#/components/schemas/LlmSummary'
+        byService:
+          items:
+            $ref: '#/components/schemas/LlmGroup'
+          type: array
+        byModel:
+          items:
+            $ref: '#/components/schemas/LlmGroup'
+          type: array
+      type: object
+      required:
+      - hours
+      - service
+      - totals
+      - byService
+      - byModel
+    LlmSummary:
+      properties:
+        calls:
+          type: integer
+        ok:
+          type: integer
+        errors:
+          type: integer
+        successRate:
+          anyOf:
+          - type: number
+          - type: 'null'
+        p50Ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        p95Ms:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        tokens:
+          type: integer
+      type: object
+      required:
+      - calls
+      - ok
+      - errors
+      - successRate
+      - p50Ms
+      - p95Ms
+      - tokens
+    LlmTestResult:
+      properties:
+        ok:
+          type: boolean
+        model:
+          type: string
+        url:
+          type: string
+        status:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        latencyMs:
+          type: integer
+        tokens:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        reply:
+          anyOf:
+          - type: string
+          - type: 'null'
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - ok
+      - model
+      - url
+      - status
+      - latencyMs
+      - tokens
+      - reply
+      - error
+    LoginRequest:
+      properties:
+        email:
+          type: string
+          maxLength: 254
+          minLength: 3
+        password:
+          type: string
+          maxLength: 128
+          minLength: 1
+      additionalProperties: false
+      type: object
+      required:
+      - email
+      - password
+    LoginResult:
+      properties:
+        token:
+          type: string
+        expiresAt:
+          type: string
+        admin:
+          $ref: '#/components/schemas/Admin'
+      type: object
+      required:
+      - token
+      - expiresAt
+      - admin
+    Logs:
+      properties:
+        name:
+          type: string
+        lines:
+          type: integer
+        content:
+          type: string
+        sizeBytes:
+          type: integer
+      type: object
+      required:
+      - name
+      - lines
+      - content
+      - sizeBytes
+    Overview:
+      properties:
+        generatedAt:
+          type: string
+        timezone:
+          type: string
+        system:
+          $ref: '#/components/schemas/SystemOverview'
+        business:
+          anyOf:
+          - $ref: '#/components/schemas/BusinessOverview'
+          - type: 'null'
+        businessError:
+          anyOf:
+          - type: string
+          - type: 'null'
+        llm24h:
+          $ref: '#/components/schemas/LlmSummary'
+      type: object
+      required:
+      - generatedAt
+      - timezone
+      - system
+      - business
+      - businessError
+      - llm24h
+    OwnerBrief:
+      properties:
+        id:
+          type: string
+        nickname:
+          type: string
+        avatarId:
+          type: string
+        email:
+          type: string
+      type: object
+      required:
+      - id
+      - nickname
+      - avatarId
+      - email
+    Page_AuditEntry:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/AuditEntry'
+          type: array
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+      type: object
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+    Page_CapsuleListItem:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/CapsuleListItem'
+          type: array
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+      type: object
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+    Page_FavoritedCapsule:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/FavoritedCapsule'
+          type: array
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+      type: object
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+    Page_Favoriter:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Favoriter'
+          type: array
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+      type: object
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+    Page_LlmCall:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/LlmCall'
+          type: array
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+      type: object
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+    Page_Session:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/Session'
+          type: array
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+      type: object
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+    Page_UserListItem:
+      properties:
+        items:
+          items:
+            $ref: '#/components/schemas/UserListItem'
+          type: array
+        page:
+          type: integer
+        pageSize:
+          type: integer
+        total:
+          type: integer
+        totalPages:
+          type: integer
+      type: object
+      required:
+      - items
+      - page
+      - pageSize
+      - total
+      - totalPages
+    PasswordChange:
+      properties:
+        currentPassword:
+          type: string
+          maxLength: 128
+          minLength: 1
+        newPassword:
+          type: string
+          maxLength: 128
+          minLength: 8
+      additionalProperties: false
+      type: object
+      required:
+      - currentPassword
+      - newPassword
+    Proxy:
+      properties:
+        target:
+          anyOf:
+          - type: string
+          - type: 'null'
+        targetPort:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        targetPortOpen:
+          type: boolean
+        port:
+          type: integer
+        portOpen:
+          type: boolean
+        pid:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        pidAlive:
+          type: boolean
+        ok:
+          type: boolean
+      type: object
+      required:
+      - target
+      - targetPort
+      - targetPortOpen
+      - port
+      - portOpen
+      - pid
+      - pidAlive
+      - ok
+    ProxyBrief:
+      properties:
+        target:
+          anyOf:
+          - type: string
+          - type: 'null'
+        ok:
+          type: boolean
+      type: object
+      required:
+      - target
+      - ok
+    ProxyPut:
+      properties:
+        target:
+          type: string
+          maxLength: 40
+          minLength: 1
+      additionalProperties: false
+      type: object
+      required:
+      - target
+    ProxySwitchResult:
+      properties:
+        target:
+          anyOf:
+          - type: string
+          - type: 'null'
+        targetPort:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        targetPortOpen:
+          type: boolean
+        port:
+          type: integer
+        portOpen:
+          type: boolean
+        pid:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        pidAlive:
+          type: boolean
+        ok:
+          type: boolean
+        message:
+          type: string
+      type: object
+      required:
+      - target
+      - targetPort
+      - targetPortOpen
+      - port
+      - portOpen
+      - pid
+      - pidAlive
+      - ok
+      - message
+    ResetRequest:
+      properties:
+        confirm:
+          type: string
+          maxLength: 255
+          minLength: 1
+        seed:
+          type: boolean
+          default: true
+      additionalProperties: false
+      type: object
+      required:
+      - confirm
+    RevokeResult:
+      properties:
+        revoked:
+          type: integer
+      type: object
+      required:
+      - revoked
+    SeedRequest:
+      properties:
+        force:
+          type: boolean
+          default: false
+      additionalProperties: false
+      type: object
+    Service:
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+        port:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        runtime:
+          type: string
+        dir:
+          type: string
+        implemented:
+          type: boolean
+        manageable:
+          type: boolean
+        status:
+          type: string
+          enum:
+          - ready
+          - starting
+          - external
+          - stopped
+        running:
+          type: boolean
+        portOpen:
+          type: boolean
+        pid:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        startedAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        uptimeSeconds:
+          type: integer
+        cpuPercent:
+          anyOf:
+          - type: number
+          - type: 'null'
+        memoryRssKb:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        processCount:
+          type: integer
+      type: object
+      required:
+      - name
+      - kind
+      - port
+      - runtime
+      - dir
+      - implemented
+      - manageable
+      - status
+      - running
+      - portOpen
+      - pid
+      - startedAt
+      - uptimeSeconds
+      - cpuPercent
+      - memoryRssKb
+      - processCount
+    ServiceActionResult:
+      properties:
+        name:
+          type: string
+        message:
+          type: string
+        pid:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        port:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        ready:
+          anyOf:
+          - type: boolean
+          - type: 'null'
+        already:
+          type: boolean
+          default: false
+      type: object
+      required:
+      - name
+      - message
+    ServiceBulkResult:
+      properties:
+        message:
+          type: string
+        results:
+          items:
+            additionalProperties: true
+            type: object
+          type: array
+      type: object
+      required:
+      - message
+      - results
+    ServiceCounts:
+      properties:
+        total:
+          type: integer
+        implemented:
+          type: integer
+        running:
+          type: integer
+        ready:
+          type: integer
+        external:
+          type: integer
+      type: object
+      required:
+      - total
+      - implemented
+      - running
+      - ready
+      - external
+    ServiceDetail:
+      properties:
+        name:
+          type: string
+        kind:
+          type: string
+        port:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        runtime:
+          type: string
+        dir:
+          type: string
+        implemented:
+          type: boolean
+        manageable:
+          type: boolean
+        status:
+          type: string
+          enum:
+          - ready
+          - starting
+          - external
+          - stopped
+        running:
+          type: boolean
+        portOpen:
+          type: boolean
+        pid:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        startedAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        uptimeSeconds:
+          type: integer
+        cpuPercent:
+          anyOf:
+          - type: number
+          - type: 'null'
+        memoryRssKb:
+          anyOf:
+          - type: integer
+          - type: 'null'
+        processCount:
+          type: integer
+        health:
+          anyOf:
+          - $ref: '#/components/schemas/Health'
+          - type: 'null'
+        logFile:
+          type: string
+        logSizeBytes:
+          type: integer
+      type: object
+      required:
+      - name
+      - kind
+      - port
+      - runtime
+      - dir
+      - implemented
+      - manageable
+      - status
+      - running
+      - portOpen
+      - pid
+      - startedAt
+      - uptimeSeconds
+      - cpuPercent
+      - memoryRssKb
+      - processCount
+      - health
+      - logFile
+      - logSizeBytes
+    Session:
+      properties:
+        id:
+          type: string
+        familyId:
+          anyOf:
+          - type: string
+          - type: 'null'
+        createdAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        expiresAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        revokedAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        active:
+          type: boolean
+      type: object
+      required:
+      - id
+      - familyId
+      - createdAt
+      - expiresAt
+      - revokedAt
+      - active
+    SystemOverview:
+      properties:
+        services:
+          $ref: '#/components/schemas/ServiceCounts'
+        proxy:
+          $ref: '#/components/schemas/ProxyBrief'
+        database:
+          $ref: '#/components/schemas/DbBrief'
+        adminDb:
+          additionalProperties: true
+          type: object
+      type: object
+      required:
+      - services
+      - proxy
+      - database
+      - adminDb
+    TableCount:
+      properties:
+        name:
+          type: string
+        rows:
+          type: integer
+      type: object
+      required:
+      - name
+      - rows
+    Task:
+      properties:
+        id:
+          type: string
+        kind:
+          type: string
+        group:
+          type: string
+        label:
+          type: string
+        status:
+          type: string
+          enum:
+          - running
+          - succeeded
+          - failed
+        startedAt:
+          type: string
+        finishedAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        log:
+          items:
+            type: string
+          type: array
+        result: {}
+        error:
+          anyOf:
+          - type: string
+          - type: 'null'
+      type: object
+      required:
+      - id
+      - kind
+      - group
+      - label
+      - status
+      - startedAt
+      - finishedAt
+      - log
+      - error
+    TrendPoint:
+      properties:
+        date:
+          type: string
+        users:
+          type: integer
+        capsules:
+          type: integer
+      type: object
+      required:
+      - date
+      - users
+      - capsules
+    Trends:
+      properties:
+        timezone:
+          type: string
+        days:
+          items:
+            $ref: '#/components/schemas/TrendPoint'
+          type: array
+      type: object
+      required:
+      - timezone
+      - days
+    UpcomingOpenings:
+      properties:
+        timezone:
+          type: string
+        days:
+          items:
+            $ref: '#/components/schemas/DayCount'
+          type: array
+      type: object
+      required:
+      - timezone
+      - days
+    UserDeleteResult:
+      properties:
+        deletedCapsules:
+          type: integer
+        deletedFavorites:
+          type: integer
+        deletedSessions:
+          type: integer
+      type: object
+      required:
+      - deletedCapsules
+      - deletedFavorites
+      - deletedSessions
+    UserDetail:
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        nickname:
+          type: string
+        avatarId:
+          type: string
+        createdAt:
+          type: string
+        capsuleCount:
+          type: integer
+        favoriteCount:
+          type: integer
+        activeSessionCount:
+          type: integer
+        updatedAt:
+          anyOf:
+          - type: string
+          - type: 'null'
+        stats:
+          $ref: '#/components/schemas/UserStats'
+      type: object
+      required:
+      - id
+      - email
+      - nickname
+      - avatarId
+      - createdAt
+      - capsuleCount
+      - favoriteCount
+      - activeSessionCount
+      - updatedAt
+      - stats
+    UserListItem:
+      properties:
+        id:
+          type: string
+        email:
+          type: string
+        nickname:
+          type: string
+        avatarId:
+          type: string
+        createdAt:
+          type: string
+        capsuleCount:
+          type: integer
+        favoriteCount:
+          type: integer
+        activeSessionCount:
+          type: integer
+      type: object
+      required:
+      - id
+      - email
+      - nickname
+      - avatarId
+      - createdAt
+      - capsuleCount
+      - favoriteCount
+      - activeSessionCount
+    UserStats:
+      properties:
+        capsules:
+          type: integer
+        sealed:
+          type: integer
+        opened:
+          type: integer
+        inPlaza:
+          type: integer
+        favoritesGiven:
+          type: integer
+        favoritesReceived:
+          type: integer
+      type: object
+      required:
+      - capsules
+      - sealed
+      - opened
+      - inPlaza
+      - favoritesGiven
+      - favoritesReceived
+

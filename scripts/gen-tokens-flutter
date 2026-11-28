@@ -3,7 +3,7 @@
 // gen-tokens-flutter · 设计令牌跨端 codegen（Flutter / Dart 目标）
 //
 // 读 spec/tokens/tokens.json（由 spec/styles/tokens.css 派生的事实源），
-// 生成强类型的 desktop/flutter/lib/theme/tokens.dart。
+// 生成强类型的 mobile/flutter/app/lib/theme/tokens.dart。
 //
 // 这是 roadmap M5.1「设计令牌跨端 codegen」管线的 Dart 目标落地
 // （继 gen-tokens-rn 之后）。Dart 吃不了 CSS 变量，但能消费 const Color /
@@ -28,7 +28,7 @@ const path = require("node:path");
 
 const REPO_ROOT = path.resolve(__dirname, "..");
 const SRC = path.join(REPO_ROOT, "spec", "tokens", "tokens.json");
-const OUT = path.join(REPO_ROOT, "desktop", "flutter", "lib", "theme", "tokens.dart");
+const OUT = path.join(REPO_ROOT, "mobile", "flutter", "app", "lib", "theme", "tokens.dart");
 const REM_PX = 16;
 
 // ---------- 数值 ----------

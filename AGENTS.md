@@ -45,9 +45,13 @@ DB_DRIVER=sqlite ./verification/scripts/verify-contract.sh <target>
 
 # 设计令牌（前端 / 全栈）：不带参数只查 spec
 ./verification/scripts/verify-design-tokens.sh <target>
+
+# 管理控制台（admin/server，见 docs/06-admin-console.md）：全程沙箱，不碰真实 data/
+./verification/scripts/verify-hello-manager.sh       # hello 命令行 + hello-ui 老接口回归
+./verification/scripts/verify-admin-contract.sh      # PG 专用库；DB_DRIVER=sqlite 跑临时 SQLite
 ```
 
-每个实现目录下都有 `./run`、`./build`、`./test`（例外：`desktop/flutter` 的构建脚本叫 `build.sh`）。
+每个实现目录下都有 `./run`、`./build`、`./test`。
 
 **2.0 验证目标**：契约 117/117、UI 冒烟 88/88（44 条 × 两套皮肤）、令牌检查通过，**PostgreSQL 与 SQLite 都要过**。1.x 的 104 / 25 条已作废。
 

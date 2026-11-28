@@ -1,8 +1,10 @@
 # HelloTime Pro · Flutter 移动端（iOS / Android）
 
+> **2026-11-28 工程迁入**：Flutter 工程已从 `desktop/flutter` 迁到本目录的 [`app/`](app)（桌面端废弃，桌面目录改作管理控制台用途，见 `docs/06-admin-console.md`）。下文「一码多端」描述的是迁移前的形态，保留作历史记录；现在 `run` / `build` 直接 cd 到 `./app`，`lib/` 里的宽屏分支仍在但不再有桌面运行目标。
+
 M5 移动客户端之一。**核心命题：一码多端。**
 
-本端与 [`desktop/flutter`](../../desktop/flutter) 是**同一份工程**（代码不复制）——本目录只提供移动运行入口（`run`/`build`）与文档，
+本端与 [`desktop/flutter`](app) 是**同一份工程**（代码不复制）——本目录只提供移动运行入口（`run`/`build`）与文档，
 Dart 代码物理位于 `../../desktop/flutter/lib/`。桌面跑 `flutter run -d macos`，移动跑 `flutter run -d <iPhone/Android>`，
 共享**同一 `lib/`**，仅靠 `MediaQuery` 宽窄断点分出两套 IA：
 
@@ -41,4 +43,4 @@ cd mobile/flutter && ./run               # 默认 iPhone 17 Pro Max；IOS_SIM="i
 
 ## 与 desktop/flutter 的关系
 
-同一 Riverpod stores / go_router 路由树 / APIClient / 设计令牌（codegen）。**路由树未因移动端重构**——移动 IA 完全由外壳层（`MainLayout`/`MeLayout`/`MobileShell`）的响应式分支实现，桌面零改动。逻辑层深度导读见 [`desktop/flutter/TECHNICAL_GUIDE.md`](../../desktop/flutter/TECHNICAL_GUIDE.md)；本端一码多端实现见 [`TECHNICAL_GUIDE.md`](TECHNICAL_GUIDE.md)。
+同一 Riverpod stores / go_router 路由树 / APIClient / 设计令牌（codegen）。**路由树未因移动端重构**——移动 IA 完全由外壳层（`MainLayout`/`MeLayout`/`MobileShell`）的响应式分支实现，桌面零改动。逻辑层深度导读见 [`desktop/flutter/TECHNICAL_GUIDE.md`](app/TECHNICAL_GUIDE.md)；本端一码多端实现见 [`TECHNICAL_GUIDE.md`](TECHNICAL_GUIDE.md)。

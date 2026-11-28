@@ -1,16 +1,15 @@
 #!/usr/bin/env bash
 # 构建校验 HelloTime Pro · Flutter 移动端。
 #
-# 工程同 desktop/flutter（一码多端，代码不复制）。
+# 工程在 ./app（2026-11-28 从 desktop/flutter 迁入）。
 #   ./build                 # iOS：令牌 codegen + analyze + build ios --simulator
 #   TARGET=android ./build  # Android：build apk --debug（注入 10.0.2.2 后端）
 #
-# 注：产物写入 desktop/flutter/build/，本目录不产出 build/ 目录，故脚本名可用 build
-#     （桌面端因产物与脚本同名冲突才用 build.sh，见 CLAUDE.md）。
+# 注：Flutter 产物写入 app/build/，与本目录的 ./build 脚本不冲突（工程放子目录正是为此）。
 set -euo pipefail
 
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT="$HERE/../../desktop/flutter"
+PROJECT="$HERE/app"
 cd "$PROJECT"
 
 export PATH="$HOME/development/flutter/bin:$PATH"
@@ -23,7 +22,7 @@ if ! command -v flutter >/dev/null 2>&1; then
 fi
 
 echo "==> 令牌 codegen"
-node ../../scripts/gen-tokens-flutter
+node ../../../scripts/gen-tokens-flutter
 
 echo "==> flutter pub get"
 flutter pub get

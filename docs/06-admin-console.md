@@ -1,6 +1,6 @@
 # HelloTime Pro 管理控制台（Admin）设计
 
-> 状态：设计稿（2026-11-28），尚未开工。本文取代 `docs/03-roadmap.md` M6「桌面 Admin」一节的原预案（10 个后端各实现 `/api/v1/admin/*`、MVP 只管业务数据）。
+> 状态：**P0、P1 已完成（2026-11-28）**，进度与验证记录见 §11；P2（Web 版）开工前先打磨看板式界面。本文取代 `docs/03-roadmap.md` M6「桌面 Admin」一节的原预案（10 个后端各实现 `/api/v1/admin/*`、MVP 只管业务数据）。
 > `admin/README.md` 是此前的另一版设计，**不作为依据**。
 
 ## 0. 定位
@@ -23,7 +23,7 @@ Admin 是 HelloTime Pro 的**管理控制台**，层级高于业务应用：
 | C2 | **`hello` 命令行与 hello-ui 向下兼容、持续可用** | 子命令、参数、输出，以及 `:9090` 上的 `/`、`/api/*` 保持不变。以 `verify-hello-manager.sh` 作为回归门槛（§5）。 |
 | C3 | **管理员可查看胶囊全文**（包括未开启的） | 内容在库中是明文存储，监管要求管理员可见。查看未开启胶囊的全文要记一条审计（§4.4）。 |
 | C4 | **只有一个 Admin 后端** | 它是基础设施，不是教学对比的对象。契约仍然写成 spec，供 5 个客户端对齐。 |
-| C5 | **spec 为准** | `spec/admin/` 手写契约，后端与客户端都要符合。FastAPI 自动生成的 `/docs` 只用来调试。 |
+| C5 | **spec 为准** | `spec/admin/openapi.yaml` 是契约，后端与客户端都要符合。首版由 `admin/server` 导出后人工校订（中文摘要、Bearer 鉴权、统一错误响应）；此后改接口先改 spec，`verify-admin-contract.sh` 校验两边的路径与方法一致。FastAPI 的 `/docs` 只用来调试。 |
 | C6 | **只监听本机** | 只绑定 `127.0.0.1`。WinUI 3 通过现有的 SSH 反向隧道访问。 |
 | C7 | **单一管理员角色** | 目前只有一种角色，账号可以有多个。分级权限以后再说。 |
 
@@ -66,19 +66,19 @@ hello 命令行 ─────── scripts/hellocore（与 admin/server 共�
 
 ```
 admin/
-  README.md            ← 改写为本设计的入口（旧稿另行归档）
+  README.md            ← 目录入口（GPT 旧稿已归档到 docs/archive/）
   server/              ← Admin 后端（uv 项目）
     pyproject.toml
     hellotime_admin/
       app.py           ← FastAPI 应用：挂载 legacy / admin 路由与静态文件
       legacy.py        ← hello-ui 老接口，1:1 迁移
-      auth.py  db.py  audit.py  tasks.py  events.py  llm_stats.py
-      routers/         ← overview / users / capsules / services / database / config / logs / admins
+      auth.py  bizdb.py  tasks.py  events.py  llm_stats.py  envelope.py  schemas.py
+      routers/         ← auth / overview / business / services / database / config / logs
   web/                 ← React 参考实现
   swiftui/  winui3/  qt-pyside/  flutter/
 scripts/
   hello                ← 命令行（只用标准库，行为不变）
-  hellocore/           ← 从 hello 抽出：服务清单、进程、状态（带文件锁）、op_*、审计写入（只用标准库）
+  hellocore/           ← 从 hello 抽出：registry / state（文件锁）/ proc / ops / admindb（只用标准库）
   hello-ui.html        ← 不动
 spec/admin/
   openapi.yaml         ← 控制台接口契约
@@ -125,7 +125,7 @@ audit_logs     (id, at, actor_type, actor_id, actor_label,      -- actor_type: a
 
 ### 4.4 业务库访问
 
-用 SQLAlchemy Core，PG 与 SQLite 都支持。连接信息的来源与 `scripts/db` 一致：优先用 `DB_URL`，否则读 `.hello-state.json`。
+用 SQLAlchemy Core，PG 与 SQLite 都支持。连接信息与 `hello start` 交给后端的一致：优先用 `DB_URL` / `DB_DRIVER`，否则读 `.hello-state.json`；**SQLite 时每个实现独占一个文件**（`hellotime-<实现名>.db`），控制台取 `:9080` 当前指向的后端那份，即前端此刻看到的数据。
 
 业务规则由 Admin 后端自己维护，**不依赖数据库外键级联**（SQLite 的外键可能是关闭的）。所有写操作都在一个事务里完成：
 
@@ -262,8 +262,8 @@ audit_logs     (id, at, actor_type, actor_id, actor_label,      -- actor_type: a
 
 | 阶段 | 内容 | 完成标准 |
 |---|---|---|
-| **P0 前置** | ① 按 §5.1 建立 `verify-hello-manager.sh` 基线 ② 把 Flutter 同源工程挪到 `mobile/flutter`（`flutter-mobile` 回归验证） ③ 清理 `desktop/` 下的废弃目录：swiftui / qt-pyside 删除，winui3 的远程构建脚本挪到 `admin/winui3` 复用 ④ 改写 `01-requirements.md` 中「没有管理员」的表述 ⑤ `admin/README.md` 旧稿归档 | 基线通过；`hello start flutter-mobile` 正常 |
-| **P1 后端** | 抽出 `hellocore` → 搭 `admin/server` 骨架并迁移老接口 → 切换 `hello web` → `admin.db` / 登录 / 审计 → 业务数据 → 服务 / 代理 / 配置 / 数据库 → 事件与任务 → LLM 统计；编写 `spec/admin/openapi.yaml` 与 `verify-admin-contract.sh` | 基线通过；admin 契约在 PG / SQLite 双库通过 |
+| **P0 前置** | ① 按 §5.1 建立 `verify-hello-manager.sh` 基线 ② 把 Flutter 同源工程挪到 `mobile/flutter`（`flutter-mobile` 回归验证） ③ 清理 `desktop/` 下的废弃目录：swiftui / qt-pyside 删除，winui3 的远程构建脚本挪到 `admin/winui3` 复用 ④ 改写 `01-requirements.md` 中「没有管理员」的表述 ⑤ `admin/README.md` 旧稿归档 | ✅ 2026-11-28，见 §11 |
+| **P1 后端** | 抽出 `hellocore` → 搭 `admin/server` 骨架并迁移老接口 → 切换 `hello web` → `admin.db` / 登录 / 审计 → 业务数据 → 服务 / 代理 / 配置 / 数据库 → 事件与任务 → LLM 统计；编写 `spec/admin/openapi.yaml` 与 `verify-admin-contract.sh` | ✅ 2026-11-28，见 §11 |
 | **P2 Web 参考实现** | 先打磨看板式界面设计并定稿，再做 `admin/web` + `spec/admin/features.md` / `testids.md` + `verify-admin-ui-smoke.sh` | UI 冒烟通过；features 全部勾选 |
 | **P3 原生端** | 4 个原生端可以并行开发（只写各自的目录） | 编译通过 + 服务端日志佐证；features 全部勾选 |
 | **P4 二期** | 备份 / 恢复、从控制台触发契约测试，以及 §9 中确认要做的项 | — |
@@ -271,3 +271,18 @@ audit_logs     (id, at, actor_type, actor_id, actor_label,      -- actor_type: a
 ### 测试隔离
 - `verify-admin-contract.sh` 使用临时的 `ADMIN_DB`、临时 SQLite 业务库（或单独的 PG 库，通过 `DB_URL` 指定），以及 `HELLO_ROOT` 下的模拟服务清单（做法同 `verify-hello-manager.sh`），不碰真实的 `data/`。
 - 服务类接口用假的后端 `run` 脚本测试，不启动真实的实现。
+
+## 11. 进度与验证记录
+
+### P0（2026-11-28）
+- **回归基线**：`hello` 增加环境变量覆盖（`HELLO_ROOT`、`HELLO_PORT_<NAME>`、`HELLO_PROXY_PORT`，默认值不变）；`verify-hello-manager.sh` 改用沙箱并补全为命令行 13 项 + 老接口 17 组，在改造前的 hello 上通过。
+- **Flutter 解耦**：工程从 `desktop/flutter` 挪到 `mobile/flutter/app`（放子目录，`mobile/flutter/build` 脚本不再与 Flutter 的 `build/` 产物目录冲突，`build.sh` 例外随之取消）。`TARGET=android ./build` 通过（analyze 零问题、出 apk）。**iOS `./build` 失败**：Flutter 的 framework 架构检查误判当前 Xcode 的 `lipo` 输出（报「不含 arm64 x86_64」，而 lipo 列出的正是这两个），在 analyze 之后、编译之前就退出，与路径无关，是 Flutter SDK 与本机 Xcode 的兼容问题，需升级 Flutter 后复验。
+- **清理 `desktop/`**：删除 swiftui、qt-pyside、winui3（代码见 git 历史）；winui3 的远程构建脚本迁到 `admin/winui3/`；随之删除只服务这些目录的 `scripts/gen-tokens-qt`、`scripts/gen-tokens-winui`；`gen-tokens-flutter`、`gen-app-icons` 改指向新路径。
+- **文档**：`01-requirements.md` 改写管理员相关表述；GPT 版旧稿归档到 `docs/archive/admin-design-draft-gpt.md`。
+
+### P1（2026-11-28）
+- `scripts/hellocore`（只用标准库）：服务清单、状态文件（文件锁 + 原子替换）、启停 / 代理 / 配置操作（统一记审计）、`data/admin.db`。`scripts/hello` 变成其上的薄命令行，新增 `hello admin create|list|passwd`。
+- `admin/server`：FastAPI，`hello web` 经 `uv run` 启动；老接口 1:1 迁移；控制台接口 51 个操作（§7 的分组，另加 `GET /stats/top-capsules`、`GET /tasks`）。
+- 与设计稿的细化：服务操作失败（目录不存在、启动后退出等）返回 409 `CONFLICT`，未知服务 404；原生端（`port: None`）的启停一律 409；`restart-all` 以后台任务执行（202），`stop-all` 同步；LLM 统计行首没有时间戳的，按控制台读到该行的时间计。
+- 验证：`verify-hello-manager.sh` 通过；`verify-admin-contract.sh` **PostgreSQL 17/17 组、SQLite 17/17 组**通过（PG 用专用库 `hellotime_admin_contract`，SQLite 用临时文件；都在 `HELLO_ROOT` 沙箱里，不碰真实 `data/`）。另在真实仓库上用 `hello web --port 9190` 冒烟：老接口与 `/admin/` 正常，未登录访问控制台接口返回 401。
+

@@ -746,6 +746,7 @@
 - **客户端**（5 个，全部在 `admin/` 下）：`web`（React，参考实现）+ `swiftui` / `winui3` / `qt-pyside` / `flutter`；`desktop/` 只留桌面 APP 五壳。
 - **前置**：Flutter 同源工程挪到 `mobile/flutter`；`desktop/` 废弃的原生目录清理（winui3 远程构建脚本挪到 `admin/winui3` 复用）；`01-requirements.md` 改写「没有管理员」的表述。
 - 阶段 P0–P4 与待决项见设计文档 §9–§10。
+- **进度**：P0（回归基线、Flutter 迁到 `mobile/flutter/app`、清理 `desktop/`、需求文档改写）与 P1（`scripts/hellocore` + `admin/server`，契约 PG / SQLite 各 17/17 组）已于 2026-11-28 完成，记录见设计文档 §11；下一步 P2 先打磨看板式界面。
 
 ## 4. 并行策略
 

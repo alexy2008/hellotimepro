@@ -2,7 +2,7 @@
 # ============================================================
 # HelloTime Pro · dev-manager v2
 #
-# 单文件、零 pip 依赖（仅使用 Python 3.11+ 标准库）。
+# 命令行部分零 pip 依赖（仅使用 Python 3.11+ 标准库），操作层在 scripts/hellocore。
 # CLI 子命令：
 #   hello doctor                  检查环境依赖
 #   hello status                  当前启动状态
@@ -13,124 +13,51 @@
 #   hello switch <backend>        切换 :9080 代理目标
 #   hello logs <name> [-n 200]    查看尾部日志
 #   hello list                    显示所有已登记的实现
+#   hello web                     启动 :9090（hello-ui + 管理控制台，需要 uv）
+#   hello admin create|list|passwd  管理控制台的管理员账号
 #
 # 实现原则：
 # - 没有实现时优雅退出，明确告知 "stack 已登记但目录不存在"
 # - 进程信息落盘在 data/.hello-state.json（见 docs/02-design.md §14.3）
 # - 日志追加到 data/logs/<name>.log
-# - 所有路径均相对于仓库根（本脚本所在目录的父目录）
+# - 所有路径均相对于仓库根（HELLO_ROOT 可覆盖，测试用）
 # ============================================================
 
 from __future__ import annotations
 import argparse
-import json
+import getpass
 import os
 import shutil
-import signal
-import socket
 import subprocess
 import sys
-import time
-from dataclasses import dataclass, field, asdict
 from pathlib import Path
 from typing import Optional
 
-# --------------------------------------------------------------
-# 路径与常量
-# --------------------------------------------------------------
-HERE = Path(__file__).resolve().parent
-ROOT = HERE.parent
-DATA_DIR = ROOT / "data"
-LOG_DIR = DATA_DIR / "logs"
-STATE_FILE = DATA_DIR / ".hello-state.json"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-# 端口登记（docs/02-design.md §4）
-BACKENDS = {
-    "spring":   {"dir": "backends/spring-boot",   "port": 29000, "runtime": "jdk"},
-    "fastapi":  {"dir": "backends/fastapi",       "port": 29010, "runtime": "python"},
-    "gin":      {"dir": "backends/gin",           "port": 29020, "runtime": "go"},
-    "elysia":   {"dir": "backends/elysia",        "port": 29030, "runtime": "bun"},
-    "nest":     {"dir": "backends/nest",          "port": 29040, "runtime": "node"},
-    "aspnet":   {"dir": "backends/aspnet",        "port": 29050, "runtime": "dotnet"},
-    "vapor":    {"dir": "backends/vapor",         "port": 29060, "runtime": "swift"},
-    "axum":     {"dir": "backends/axum",          "port": 29070, "runtime": "rust"},
-    "drogon":   {"dir": "backends/drogon",        "port": 29080, "runtime": "cmake"},
-    "ktor":     {"dir": "backends/ktor",          "port": 29090, "runtime": "jdk"},
-}
+from hellocore import admindb  # noqa: E402
+from hellocore.ops import (  # noqa: E402
+    op_logs,
+    op_snapshot,
+    op_start,
+    op_stop,
+    op_stop_external,
+    op_switch,
+)
+from hellocore.proc import sweep_dead, tcp_probe  # noqa: E402
+from hellocore.registry import (  # noqa: E402
+    BACKENDS,
+    LOG_DIR,
+    PROXY_PORT,
+    REPO,
+    ROOT,
+    WEBUI_PORT,
+    all_stacks,
+    canonical_name,
+)
+from hellocore.state import State, sqlite_path_for  # noqa: E402
 
-FRONTENDS = {
-    "vue":      {"dir": "frontends/vue3-ts",      "port": 7173,  "runtime": "node"},
-    "react":    {"dir": "frontends/react-ts",     "port": 7174,  "runtime": "node"},
-    "angular":  {"dir": "frontends/angular",      "port": 7175,  "runtime": "node"},
-    "svelte":   {"dir": "frontends/svelte",       "port": 7176,  "runtime": "node"},
-    "solid":    {"dir": "frontends/solid",        "port": 7180,  "runtime": "node"},
-}
-
-FULLSTACKS = {
-    "next":     {"dir": "fullstacks/next",        "port": 7177,  "runtime": "node"},
-    "nuxt":     {"dir": "fullstacks/nuxt",        "port": 7178,  "runtime": "node"},
-    "spring-mvc": {"dir": "fullstacks/spring-mvc","port": 7179,  "runtime": "jdk"},
-    "rails":    {"dir": "fullstacks/rails",       "port": 7181,  "runtime": "ruby"},
-    "laravel":  {"dir": "fullstacks/laravel",     "port": 7182,  "runtime": "php"},
-}
-
-# 桌面 / 移动客户端：纯 API 消费者，复用后端契约（不持有 /api/v1）。
-# Web 背书型（electron/tauri）dev 模式拉起内嵌前端的 Vite dev server，
-# 探端口即就绪；端口取 7190–7199 段，避开前端 SPA 端口。
-# 纯原生型（swiftui / flutter）无 webview、无 dev server 端口 → port=None：
-# op_start 跳过端口探测，改以进程存活判就绪；Dart http / URLSession 直连 :9080。
-DESKTOP = {
-    "electron": {"dir": "desktop/electron",       "port": 7190,  "runtime": "node"},
-    "tauri":    {"dir": "desktop/tauri",          "port": 7191,  "runtime": "rust"},
-    "swiftui":  {"dir": "desktop/swiftui",        "port": None,  "runtime": "swift"},
-    "flutter":  {"dir": "desktop/flutter",        "port": None,  "runtime": "flutter"},
-    "qt-pyside": {"dir": "desktop/qt-pyside",     "port": None,  "runtime": "python"},
-    # winui3（WinUI 3 / Windows App SDK，C#）：Windows-only，无 macOS 交叉编译 → 远程构建。
-    # 代码在 Mac 仓库，./build 经 SSH 同步+编译到远端 Windows，./run 建反向 SSH 隧道
-    # （远端 127.0.0.1:9080 ⇄ Mac :9080 反代）+ schtasks 交互桌面拉起 exe。port=None →
-    # 进程存活判活（判活对象是本地那条 hold 住隧道的 ssh，被 stop 的 SIGTERM 触发 trap 清理远端）。
-    # 远端主机在 desktop/winui3/remote.env（gitignored）。
-    "winui3":   {"dir": "desktop/winui3",         "port": None,  "runtime": "dotnet"},
-}
-
-# 移动客户端：纯 API 消费者，复用后端契约。
-# react-native（Expo）dev 模式下 `./run` 拉起 Metro dev server（端口 7192），
-# 探端口即就绪（同 electron/tauri 模型）；在模拟器上打开 App 是独立动作（./run ios）。
-# RN 无 Vite 代理，fetch 直连 :9080（EXPO_PUBLIC_API_BASE 可覆盖）。
-# ios（SwiftUI 原生）无 Metro/dev server → port=None：`./run` 编译+装+前台启动模拟器 app，
-# 以 run 进程存活判就绪（同 swiftui 桌面端）；URLSession 直连 :9080。
-MOBILE = {
-    "react-native":   {"dir": "mobile/react-native", "port": 7192, "runtime": "node"},
-    "ios":            {"dir": "mobile/ios",          "port": None, "runtime": "xcode"},
-    # flutter-mobile 与 desktop/flutter 是同一份工程（一码多端）：mobile/flutter 仅提供移动
-    # 运行入口（./run = flutter run -d iOS 模拟器），代码在 ../../desktop/flutter，靠 MediaQuery
-    # 宽窄分支切两套 IA。port=None → 前台进程判活（同 ios/桌面 flutter），Dart http 直连 :9080。
-    "flutter-mobile": {"dir": "mobile/flutter",      "port": None, "runtime": "flutter"},
-    # android（Jetpack Compose 原生）：./run 起模拟器（独立会话防 stop 误杀）+ installDebug
-    # + am start，以 app 进程存活为界前台附着判活。OkHttp 经 10.0.2.2:9080 直连宿主反代
-    # （模拟器里 127.0.0.1 是模拟器自身）。
-    "android":        {"dir": "mobile/android",      "port": None, "runtime": "kotlin"},
-    # wechat（原生微信小程序）：无 dev server 端口 → port=None。./run 走微信开发者工具 CLI
-    # （/Applications/wechatwebdevtools.app/.../cli）open --project 打开工程 → 模拟器起、
-    # wx.request 发出；随后前台 keepalive，以 run 进程存活判活（同 ios/android/swiftui）。
-    # 模拟器跑在宿主 macOS 上，wx.request 直连 127.0.0.1:9080（不同于 Android 的 10.0.2.2）；
-    # project.config.json 关 urlCheck 放行本地 http。
-    "wechat":         {"dir": "mobile/wechat-miniprogram", "port": None, "runtime": "miniprogram"},
-}
-
-PROXY_PORT = 9080
-WEBUI_PORT = 9090
-
-ALIASES = {
-    "spring-boot": "spring",
-    "react-ts": "react",
-    "vue3-ts": "vue",
-    "svelte-ts": "svelte",
-    "solid-ts": "solid",
-    "wechat-miniprogram": "wechat",
-    "miniprogram": "wechat",
-    "weixin": "wechat",
-}
+ADMIN_SERVER = REPO / "admin" / "server"
 
 # --------------------------------------------------------------
 # 终端颜色（无依赖，支持 NO_COLOR）
@@ -159,27 +86,6 @@ def _fmt_kb(kb: int | None) -> str:
         return f"{mb:.1f}M"
     return f"{mb / 1024:.2f}G"
 
-# --------------------------------------------------------------
-# 实现登记
-# --------------------------------------------------------------
-def all_stacks() -> dict:
-    """返回 name -> {dir, port, runtime, kind}。"""
-    merged = {}
-    for k, v in BACKENDS.items():
-        merged[k] = {**v, "kind": "backend"}
-    for k, v in FRONTENDS.items():
-        merged[k] = {**v, "kind": "frontend"}
-    for k, v in FULLSTACKS.items():
-        merged[k] = {**v, "kind": "fullstack"}
-    for k, v in DESKTOP.items():
-        merged[k] = {**v, "kind": "desktop"}
-    for k, v in MOBILE.items():
-        merged[k] = {**v, "kind": "mobile"}
-    return merged
-
-def canonical_name(name: str) -> str:
-    return ALIASES.get(name, name)
-
 def resolve_stack(name: str) -> Optional[dict]:
     name = canonical_name(name)
     stacks = all_stacks()
@@ -188,237 +94,6 @@ def resolve_stack(name: str) -> Optional[dict]:
     print(red(f"未知实现: {name}"))
     print(dim("可用实现见 `hello list`"))
     return None
-
-# --------------------------------------------------------------
-# 状态文件
-# --------------------------------------------------------------
-@dataclass
-class ProcessRecord:
-    name: str
-    pid: int
-    port: int
-    started_at: float
-    log: str
-
-@dataclass
-class DbConfig:
-    pg_host: str = "127.0.0.1"
-    pg_port: int = 55432
-    pg_db:   str = "hellotime_pro"
-    pg_user: str = "hellotime"
-    pg_pass: str = "hellotime"
-    sqlite_path: str = "data/sqlite/hellotime.db"
-
-@dataclass
-class LlmConfig:
-    enabled: bool = False
-    provider: str = "openai"
-    base_url: str = "https://api.openai.com/v1"
-    api_key: str = ""
-    model: str = "gpt-4.1-mini"
-    timeout_ms: int = 30000
-    user_agent: str = "hellotimepro"
-
-@dataclass
-class State:
-    processes: dict = field(default_factory=dict)  # name -> ProcessRecord
-    proxy_target: Optional[str] = None             # 当前 :9080 指向的 backend name
-    proxy_pid: Optional[int] = None                # :9080 代理进程 PID
-    db_driver: str = "postgres"
-    db_config: DbConfig = field(default_factory=DbConfig)
-    llm_config: LlmConfig = field(default_factory=LlmConfig)
-
-    def save(self):
-        DATA_DIR.mkdir(parents=True, exist_ok=True)
-        data = {
-            "processes": {k: asdict(v) for k, v in self.processes.items()},
-            "proxy_target": self.proxy_target,
-            "proxy_pid": self.proxy_pid,
-            "db_driver": self.db_driver,
-            "db_config": asdict(self.db_config),
-            "llm_config": asdict(self.llm_config),
-        }
-        STATE_FILE.write_text(json.dumps(data, indent=2, ensure_ascii=False))
-
-    @classmethod
-    def load(cls) -> "State":
-        if not STATE_FILE.exists():
-            return cls()
-        try:
-            raw = json.loads(STATE_FILE.read_text())
-            procs = {k: ProcessRecord(**v) for k, v in raw.get("processes", {}).items()}
-            raw_cfg = raw.get("db_config", {})
-            cfg = DbConfig(**{k: v for k, v in raw_cfg.items() if k in DbConfig.__dataclass_fields__})
-            raw_llm = raw.get("llm_config", {})
-            llm = LlmConfig(**{k: v for k, v in raw_llm.items() if k in LlmConfig.__dataclass_fields__})
-            return cls(
-                processes=procs,
-                proxy_target=raw.get("proxy_target"),
-                proxy_pid=raw.get("proxy_pid"),
-                db_driver=raw.get("db_driver", "postgres"),
-                db_config=cfg,
-                llm_config=llm,
-            )
-        except Exception as e:
-            print(yellow(f"⚠ 状态文件损坏（{e}），重置。"))
-            return cls()
-
-def _sqlite_path_for(target: str | None, base: str) -> str:
-    """
-    把 `<base_dir>/hellotime.db` 派生为 `<base_dir>/hellotime-<target>.db`。
-
-    约定：每个实现独占一份 SQLite 文件，避免 schema/data 混入相互踩。
-    state.db_config.sqlite_path 仅作"基名/模板"。
-    """
-    if target:
-        d, fname = os.path.split(base)
-        name, ext = os.path.splitext(fname)
-        fname = f"{name}-{target}{ext}"
-        base = os.path.join(d, fname) if d else fname
-    if not os.path.isabs(base):
-        base = str(ROOT / base)
-    return base
-
-def _build_db_url(driver: str, cfg: DbConfig, target: str | None = None) -> str:
-    if driver == "sqlite":
-        path = _sqlite_path_for(target, cfg.sqlite_path)
-        return f"sqlite:///{path}"
-    return f"postgresql://{cfg.pg_user}:{cfg.pg_pass}@{cfg.pg_host}:{cfg.pg_port}/{cfg.pg_db}"
-
-def _pid_stat(pid: int) -> str:
-    try:
-        out = subprocess.run(
-            ["ps", "-o", "stat=", "-p", str(pid)],
-            capture_output=True,
-            text=True,
-            timeout=1,
-        )
-        if out.returncode == 0:
-            return out.stdout.strip()
-    except Exception:
-        pass
-    return ""
-
-def is_alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except (OSError, ProcessLookupError):
-        return False
-    stat = _pid_stat(pid)
-    if stat and "Z" in stat[:3]:
-        return False
-    return True
-
-def _tcp_probe(port: int | None, host: str = "127.0.0.1", timeout: float = 0.25) -> bool:
-    if port is None:
-        return False
-    try:
-        with socket.create_connection((host, int(port)), timeout=timeout):
-            return True
-    except Exception:
-        return False
-
-def wait_for_port(port: int | None, *, timeout: float = 15.0, host: str = "127.0.0.1") -> bool:
-    deadline = time.time() + max(0.0, timeout)
-    while time.time() <= deadline:
-        if _tcp_probe(port, host=host, timeout=0.2):
-            return True
-        time.sleep(0.2)
-    return _tcp_probe(port, host=host, timeout=0.2)
-
-def _process_table() -> dict[int, dict]:
-    """Return pid -> {pgid, cpu_percent, rss_kb, stat} from a single ps scan."""
-    try:
-        out = subprocess.run(
-            ["ps", "-axo", "pid=,pgid=,%cpu=,rss=,stat="],
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-    except Exception:
-        return {}
-    rows = {}
-    for line in out.stdout.splitlines():
-        parts = line.split(None, 4)
-        if len(parts) < 5:
-            continue
-        try:
-            pid = int(parts[0])
-            rows[pid] = {
-                "pgid": int(parts[1]),
-                "cpu_percent": float(parts[2]),
-                "rss_kb": int(parts[3]),
-                "stat": parts[4],
-            }
-        except ValueError:
-            continue
-    return rows
-
-def _listener_pids(port: int | None) -> list[int]:
-    if port is None:
-        return []
-    try:
-        out = subprocess.run(
-            ["lsof", "-ti", f"TCP:{port}", "-sTCP:LISTEN"],
-            capture_output=True,
-            text=True,
-            timeout=2,
-        )
-        return [int(p) for p in out.stdout.split() if p.strip().isdigit()]
-    except Exception:
-        return []
-
-def _resource_usage_for_pid(pid: int | None, proc_table: dict[int, dict]) -> dict:
-    if pid is None or pid not in proc_table:
-        return {"cpu_percent": None, "memory_rss_kb": None, "process_count": 0}
-    root = proc_table[pid]
-    pgid = root["pgid"]
-    members = [
-        row for row in proc_table.values()
-        if row["pgid"] == pgid and "Z" not in row["stat"][:3]
-    ]
-    return {
-        "cpu_percent": round(sum(row["cpu_percent"] for row in members), 1),
-        "memory_rss_kb": sum(row["rss_kb"] for row in members),
-        "process_count": len(members),
-    }
-
-def _resource_usage_for_port(port: int | None, proc_table: dict[int, dict]) -> dict:
-    pids = _listener_pids(port)
-    if not pids:
-        return {"cpu_percent": None, "memory_rss_kb": None, "process_count": 0}
-    seen_pgids = set()
-    cpu = 0.0
-    rss = 0
-    count = 0
-    for pid in pids:
-        if pid not in proc_table:
-            continue
-        pgid = proc_table[pid]["pgid"]
-        if pgid in seen_pgids:
-            continue
-        seen_pgids.add(pgid)
-        usage = _resource_usage_for_pid(pid, proc_table)
-        if usage["cpu_percent"] is not None:
-            cpu += usage["cpu_percent"]
-            rss += usage["memory_rss_kb"] or 0
-            count += usage["process_count"]
-    return {
-        "cpu_percent": round(cpu, 1) if count else None,
-        "memory_rss_kb": rss if count else None,
-        "process_count": count,
-    }
-
-def sweep_dead(state: State) -> None:
-    """清理已死亡进程。"""
-    dead = [name for name, p in state.processes.items() if not is_alive(p.pid)]
-    for name in dead:
-        del state.processes[name]
-    proxy_dead = state.proxy_pid is not None and not is_alive(state.proxy_pid)
-    if proxy_dead:
-        state.proxy_pid = None
-    if dead or proxy_dead:
-        state.save()
 
 # --------------------------------------------------------------
 # 子命令：list
@@ -469,6 +144,8 @@ def cmd_doctor(args) -> int:
         ("Python 3",    "python3"),
         ("Node.js",     "node"),
         ("Bun",         "bun"),
+        ("Deno",        "deno"),
+        ("uv",          "uv"),
         ("Go",          "go"),
         ("Rust (cargo)", "cargo"),
         ("JDK (javac)", "javac"),
@@ -500,7 +177,7 @@ def cmd_doctor(args) -> int:
     state = State.load()
     db_ok = False
     if state.db_driver == "sqlite":
-        sqlite_path = Path(_sqlite_path_for(None, state.db_config.sqlite_path))
+        sqlite_path = Path(sqlite_path_for(None, state.db_config.sqlite_path))
         try:
             sqlite_path.parent.mkdir(parents=True, exist_ok=True)
             db_ok = sqlite_path.parent.exists() and os.access(sqlite_path.parent, os.W_OK)
@@ -511,12 +188,19 @@ def cmd_doctor(args) -> int:
         print(f"  {mark} {'SQLite 路径':<16} {dim(detail)}")
     else:
         cfg = state.db_config
-        db_ok = _tcp_probe(cfg.pg_port, host=cfg.pg_host, timeout=1.0)
+        db_ok = tcp_probe(cfg.pg_port, host=cfg.pg_host, timeout=1.0)
         mark = green("✓") if db_ok else red("✗")
         detail = f"{cfg.pg_host}:{cfg.pg_port}/{cfg.pg_db} user={cfg.pg_user}"
         print(f"  {mark} {'PostgreSQL 连接':<16} {dim(detail)}")
         if not db_ok:
             print(dim("    请在 Web UI 或 data/.hello-state.json 中确认本机 PostgreSQL 连接配置。"))
+
+    # 管理控制台（hello web）依赖 uv + admin/server
+    uv = shutil.which("uv")
+    web_ok = bool(uv) and (ADMIN_SERVER / "pyproject.toml").exists()
+    mark = green("✓") if web_ok else yellow("○")
+    detail = "uv + admin/server 就绪" if web_ok else ("缺少 uv" if not uv else "缺少 admin/server")
+    print(f"  {mark} {'hello web':<16} {dim(detail)}")
 
     # 目录检查
     print()
@@ -576,366 +260,6 @@ def cmd_status(args) -> int:
     return 0
 
 # --------------------------------------------------------------
-# 核心操作（CLI 与 Web 共用）
-# --------------------------------------------------------------
-def op_start(name: str) -> dict:
-    """启动一个实现，返回 {ok, code, msg, pid?, port?}。"""
-    requested = name
-    name = canonical_name(name)
-    stacks = all_stacks()
-    if name not in stacks:
-        return {"ok": False, "code": 2, "msg": f"未知实现: {requested}"}
-    info = stacks[name]
-    state = State.load()
-    sweep_dead(state)
-
-    if name in state.processes:
-        p = state.processes[name]
-        # 纯原生桌面端 port=None：以进程存活判就绪，不能用端口探测（否则恒为未就绪）
-        ready = is_alive(p.pid) if p.port is None else _tcp_probe(p.port)
-        msg = f"已经在运行 pid={p.pid}"
-        if not ready:
-            msg += "（端口未就绪）" if p.port is not None else "（进程已退出）"
-        return {"ok": True, "code": 0, "msg": msg,
-                "pid": p.pid, "port": p.port, "already": True, "ready": ready}
-
-    stack_dir = ROOT / info["dir"]
-    if not stack_dir.exists():
-        return {"ok": False, "code": 3,
-                "msg": f"目录不存在: {info['dir']}（该栈还未实现）"}
-
-    run_script = stack_dir / "run"
-    if not run_script.exists():
-        return {"ok": False, "code": 4,
-                "msg": f"缺少启动脚本: {info['dir']}/run"}
-
-    LOG_DIR.mkdir(parents=True, exist_ok=True)
-    log_path = LOG_DIR / f"{name}.log"
-    log_f = log_path.open("a", buffering=1)
-    log_f.write(f"\n\n=== start at {time.strftime('%Y-%m-%d %H:%M:%S')} ===\n")
-
-    try:
-        llm = state.llm_config
-        db_driver = os.environ.get("DB_DRIVER") or state.db_driver
-        db_url = os.environ.get("DB_URL") or _build_db_url(db_driver, state.db_config, name)
-        proc = subprocess.Popen(
-            ["./run"],
-            cwd=stack_dir,
-            stdout=log_f,
-            stderr=subprocess.STDOUT,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
-            env={**os.environ,
-                 "DB_DRIVER": db_driver,
-                 "DB_URL": db_url,
-                 "LLM_ENABLED": "true" if llm.enabled else "false",
-                 "LLM_PROVIDER": llm.provider,
-                 "LLM_BASE_URL": llm.base_url,
-                 "LLM_API_KEY": llm.api_key,
-                 "LLM_MODEL": llm.model,
-                 "LLM_TIMEOUT_MS": str(llm.timeout_ms),
-                 "LLM_USER_AGENT": llm.user_agent},
-        )
-    except Exception as e:
-        return {"ok": False, "code": 5, "msg": f"启动失败: {e}"}
-
-    rec = ProcessRecord(
-        name=name, pid=proc.pid, port=info["port"],
-        started_at=time.time(), log=str(log_path),
-    )
-    state.processes[name] = rec
-    state.save()
-    if info["port"] is None:
-        # 纯原生目标（如 swiftui）：无 dev server 端口，跳过端口探测，
-        # 以进程存活判就绪（run 脚本先 swift build 再前台 exec，全程进程在）。
-        time.sleep(1.0)
-        ready = is_alive(proc.pid)
-        if not ready:
-            state = State.load()
-            sweep_dead(state)
-            return {"ok": False, "code": 8,
-                    "msg": f"{name} 启动进程已退出；请查看日志",
-                    "pid": proc.pid, "port": None, "ready": False}
-        return {"ok": True, "code": 0,
-                "msg": f"已启动 {name} pid={proc.pid}（原生窗口，首次需编译稍候）",
-                "pid": proc.pid, "port": None, "ready": True}
-
-    try:
-        wait_seconds = float(os.environ.get("HELLO_START_WAIT_SECONDS", "15"))
-    except ValueError:
-        wait_seconds = 15.0
-    ready = wait_for_port(info["port"], timeout=wait_seconds)
-    if not ready and not is_alive(proc.pid):
-        state = State.load()
-        sweep_dead(state)
-        return {"ok": False, "code": 8,
-                "msg": f"{name} 启动进程已退出，端口 :{info['port']} 未监听；请查看日志",
-                "pid": proc.pid, "port": info["port"], "ready": False}
-    msg = f"已启动 {name} pid={proc.pid} port={info['port']}"
-    if not ready:
-        msg += "（进程仍在启动，端口暂未就绪）"
-    return {"ok": True, "code": 0,
-            "msg": msg,
-            "pid": proc.pid, "port": info["port"], "ready": ready}
-
-def op_stop(name: str) -> dict:
-    requested = name
-    name = canonical_name(name)
-    if name not in all_stacks():
-        return {"ok": False, "code": 2, "msg": f"未知实现: {requested}"}
-    state = State.load()
-    sweep_dead(state)
-    if name not in state.processes:
-        return {"ok": True, "code": 0, "msg": f"{name} 不在运行中"}
-    p = state.processes[name]
-    try:
-        os.killpg(os.getpgid(p.pid), signal.SIGTERM)
-        for _ in range(50):
-            if not is_alive(p.pid):
-                break
-            time.sleep(0.1)
-        if is_alive(p.pid):
-            os.killpg(os.getpgid(p.pid), signal.SIGKILL)
-    except ProcessLookupError:
-        pass
-    except PermissionError as e:
-        return {"ok": False, "code": 6, "msg": f"无法杀进程 {p.pid}: {e}"}
-    del state.processes[name]
-    state.save()
-    return {"ok": True, "code": 0, "msg": f"已停止 {name}"}
-
-def op_stop_external(name: str) -> dict:
-    """Kill the process listening on the stack's port (externally-started service)."""
-    name = canonical_name(name)
-    stacks = all_stacks()
-    if name not in stacks:
-        return {"ok": False, "code": 2, "msg": f"未知实现: {name}"}
-    port = stacks[name]["port"]
-    try:
-        out = subprocess.run(
-            ["lsof", "-ti", f"TCP:{port}"],
-            capture_output=True, text=True, timeout=3,
-        )
-        pids = [int(p) for p in out.stdout.split() if p.strip().isdigit()]
-    except Exception as e:
-        return {"ok": False, "code": 7, "msg": f"lsof 失败: {e}"}
-    if not pids:
-        return {"ok": True, "code": 0, "msg": f"端口 {port} 无进程监听"}
-    killed = []
-    for pid in pids:
-        try:
-            try:
-                os.killpg(os.getpgid(pid), signal.SIGTERM)
-            except (ProcessLookupError, OSError):
-                os.kill(pid, signal.SIGTERM)
-            for _ in range(30):
-                if not is_alive(pid):
-                    break
-                time.sleep(0.1)
-            if is_alive(pid):
-                os.kill(pid, signal.SIGKILL)
-            killed.append(pid)
-        except PermissionError as e:
-            return {"ok": False, "code": 6, "msg": f"无权 kill pid {pid}: {e}"}
-        except ProcessLookupError:
-            killed.append(pid)
-    # 如果该进程之前也被 hello 管理（不寻常但可能），清一下状态
-    state = State.load()
-    if name in state.processes:
-        del state.processes[name]
-        state.save()
-    return {"ok": True, "code": 0, "msg": f"已停止 {name}（pid {killed}）"}
-
-_PROXY_SCRIPT = """
-import socket, threading, sys
-
-target_port = int(sys.argv[1])
-
-def pipe(src, dst):
-    try:
-        while True:
-            d = src.recv(4096)
-            if not d:
-                break
-            dst.sendall(d)
-    except Exception:
-        pass
-    finally:
-        for s in (src, dst):
-            try: s.close()
-            except Exception: pass
-
-srv = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
-srv.bind(('0.0.0.0', {proxy_port}))
-srv.listen(128)
-while True:
-    c, _ = srv.accept()
-    try:
-        b = socket.create_connection(('127.0.0.1', target_port), timeout=None)
-        threading.Thread(target=pipe, args=(c, b), daemon=True).start()
-        threading.Thread(target=pipe, args=(b, c), daemon=True).start()
-    except Exception:
-        c.close()
-"""
-
-def _kill_proxy_pid(pid: Optional[int]) -> None:
-    """Kill a proxy process by PID (best-effort)."""
-    if pid is None:
-        return
-    try:
-        try:
-            os.killpg(os.getpgid(pid), signal.SIGTERM)
-        except (ProcessLookupError, OSError):
-            os.kill(pid, signal.SIGTERM)
-        for _ in range(20):
-            if not is_alive(pid):
-                break
-            time.sleep(0.05)
-        if is_alive(pid):
-            os.kill(pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        pass
-
-def _kill_port(port: int) -> None:
-    """Kill whatever process is listening on port (best-effort, handles orphans)."""
-    try:
-        out = subprocess.run(
-            ["lsof", "-ti", f"TCP:{port}"],
-            capture_output=True, text=True, timeout=3,
-        )
-        for p in out.stdout.split():
-            if p.strip().isdigit():
-                _kill_proxy_pid(int(p))
-    except Exception:
-        pass
-
-def _start_proxy(target_port: int) -> dict:
-    """Start a Python TCP proxy on PROXY_PORT → target_port."""
-    script = _PROXY_SCRIPT.format(proxy_port=PROXY_PORT)
-    proc = subprocess.Popen(
-        [sys.executable, "-c", script, str(target_port)],
-        start_new_session=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-    )
-    if wait_for_port(PROXY_PORT, timeout=2.0):
-        return {"ok": True, "pid": proc.pid}
-    if not is_alive(proc.pid):
-        return {"ok": False, "pid": proc.pid, "msg": f"代理进程已退出，未能监听 :{PROXY_PORT}"}
-    return {"ok": False, "pid": proc.pid, "msg": f"代理未能监听 :{PROXY_PORT}"}
-
-def op_switch(backend: str) -> dict:
-    requested = backend
-    backend = canonical_name(backend)
-    if backend not in BACKENDS:
-        return {"ok": False, "code": 2, "msg": f"未知后端: {requested}"}
-    target_port = BACKENDS[backend]["port"]
-    state = State.load()
-    # Kill existing proxy (tracked PID first, then sweep the port for orphans)
-    _kill_proxy_pid(state.proxy_pid)
-    _kill_port(PROXY_PORT)
-    proxy = _start_proxy(target_port)
-    if not proxy["ok"]:
-        _kill_proxy_pid(proxy.get("pid"))
-        state.proxy_pid = None
-        state.save()
-        return {"ok": False, "code": 7, "msg": proxy.get("msg", "代理启动失败")}
-    pid = proxy["pid"]
-    state.proxy_target = backend
-    state.proxy_pid = pid
-    state.save()
-    target_ready = _tcp_probe(target_port)
-    suffix = "" if target_ready else "；目标后端当前未监听"
-    return {"ok": True, "code": 0,
-            "msg": f":{PROXY_PORT} → {backend} (:{target_port})，代理 pid={pid}{suffix}",
-            "pid": pid, "target_port": target_port, "target_ready": target_ready}
-
-def op_set_db_driver(driver: str) -> dict:
-    if driver not in ("postgres", "sqlite"):
-        return {"ok": False, "code": 2, "msg": f"未知 DB_DRIVER: {driver}"}
-    state = State.load()
-    state.db_driver = driver
-    state.save()
-    return {"ok": True, "code": 0, "msg": f"DB_DRIVER = {driver}（重启已运行的服务后生效）"}
-
-def op_set_db_config(cfg: dict) -> dict:
-    state = State.load()
-    c = state.db_config
-    for k in ("pg_host", "pg_db", "pg_user", "sqlite_path"):
-        if k in cfg and cfg[k] is not None:
-            setattr(c, k, str(cfg[k]).strip())
-    if _truthy(cfg.get("clear_pg_pass", False)):
-        c.pg_pass = ""
-    elif "pg_pass" in cfg and cfg["pg_pass"] is not None:
-        # 空值表示 UI 里“留空保持不变”，避免每次 snapshot 泄露或清空密码。
-        pwd = str(cfg["pg_pass"])
-        if pwd:
-            c.pg_pass = pwd
-    if "pg_port" in cfg:
-        try:
-            c.pg_port = int(cfg["pg_port"])
-        except (ValueError, TypeError):
-            return {"ok": False, "code": 2, "msg": "pg_port 必须是数字"}
-    state.save()
-    return {"ok": True, "code": 0, "msg": "数据库连接已保存（重启服务后生效）"}
-
-def _truthy(v) -> bool:
-    if isinstance(v, bool):
-        return v
-    return str(v).strip().lower() in ("1", "true", "yes", "on")
-
-def op_set_llm_config(cfg: dict) -> dict:
-    state = State.load()
-    c = state.llm_config
-    if "enabled" in cfg:
-        c.enabled = _truthy(cfg["enabled"])
-    for k in ("provider", "base_url", "model"):
-        if k in cfg and cfg[k] is not None:
-            val = str(cfg[k]).strip()
-            if val:
-                setattr(c, k, val)
-    if "api_key" in cfg and cfg["api_key"] is not None:
-        key = str(cfg["api_key"]).strip()
-        if key:
-            c.api_key = key
-    if "user_agent" in cfg and cfg["user_agent"] is not None:
-        # 留空即恢复默认值
-        c.user_agent = str(cfg["user_agent"]).strip() or LlmConfig.user_agent
-    if "timeout_ms" in cfg:
-        try:
-            c.timeout_ms = max(1000, min(60000, int(cfg["timeout_ms"])))
-        except (ValueError, TypeError):
-            return {"ok": False, "code": 2, "msg": "LLM_TIMEOUT_MS 必须是数字"}
-    state.save()
-    return {"ok": True, "code": 0, "msg": "大模型配置已保存（重启服务后生效）"}
-
-def op_logs(name: str, n: int = 200) -> str:
-    name = canonical_name(name)
-    log_path = LOG_DIR / f"{name}.log"
-    if not log_path.exists():
-        return ""
-    with log_path.open("rb") as f:
-        f.seek(0, 2)
-        size = f.tell()
-        # 取最近 ~64KB，足够覆盖几百行
-        back = min(size, 65536)
-        f.seek(size - back)
-        text = f.read().decode("utf-8", errors="replace")
-    lines = text.splitlines()[-n:]
-    return "\n".join(lines)
-
-def op_clear_log(name: str) -> dict:
-    name = canonical_name(name)
-    log_path = LOG_DIR / f"{name}.log"
-    try:
-        log_path.write_text("", encoding="utf-8")
-        return {"ok": True, "msg": f"已清空 {name} 日志"}
-    except Exception as e:
-        return {"ok": False, "msg": str(e)}
-
-# --------------------------------------------------------------
 # 子命令：start / stop / restart-all
 # --------------------------------------------------------------
 def cmd_start(args) -> int:
@@ -986,9 +310,7 @@ def cmd_stop_external(args) -> int:
     return code
 
 def cmd_restart_all(args) -> int:
-    state = State.load()
-    sweep_dead(state)
-    names = list(state.processes.keys())
+    names = list(sweep_dead().processes.keys())
     if not names:
         print(dim("（没有正在运行的实现）"))
         return 0
@@ -1025,323 +347,76 @@ def cmd_logs(args) -> int:
     return 0
 
 # --------------------------------------------------------------
-# Web 健康探测与快照
-# --------------------------------------------------------------
-def op_health(name: str, timeout: float = 3.0) -> dict:
-    """调用实现的 /api/v1/health 端点，返回技术栈信息。"""
-    from urllib.request import urlopen
-    from urllib.error import URLError, HTTPError
-    name = canonical_name(name)
-    stacks = all_stacks()
-    if name not in stacks:
-        return {"ok": False, "error": "未知实现"}
-    port = stacks[name]["port"]
-    t0 = time.time()
-    try:
-        with urlopen(f"http://127.0.0.1:{port}/api/v1/health", timeout=timeout) as r:
-            body = json.loads(r.read().decode("utf-8"))
-            health = body.get("data") if isinstance(body, dict) and "data" in body else body
-            return {
-                "ok": True,
-                "latency_ms": int((time.time() - t0) * 1000),
-                "body": body,
-                "health": health,
-            }
-    except (HTTPError, URLError, OSError) as e:
-        return {"ok": False, "error": str(e)}
-
-def op_snapshot() -> dict:
-    """构造 web 前端轮询用的快照。并发 TCP 探活，识别外部启动的服务。"""
-    from concurrent.futures import ThreadPoolExecutor
-
-    state = State.load()
-    sweep_dead(state)
-    stacks = all_stacks()
-    now = time.time()
-    proc_table = _process_table()
-
-    stack_list = list(stacks.items())
-    with ThreadPoolExecutor(max_workers=len(stack_list)) as ex:
-        port_open_map = dict(zip(
-            [n for n, _ in stack_list],
-            ex.map(lambda x: _tcp_probe(x[1]["port"]), stack_list),
-        ))
-
-    items = []
-    for name, info in stack_list:
-        rec = state.processes.get(name)
-        stack_dir = ROOT / info["dir"]
-        running = rec is not None
-        port_open = port_open_map.get(name, False)
-        native = info["port"] is None  # 纯原生：无端口可探，进程在即就绪
-        if running and (port_open or native):
-            status = "ready"
-        elif running:
-            status = "starting"
-        elif port_open:
-            status = "external"
-        else:
-            status = "stopped"
-        usage = (
-            _resource_usage_for_pid(rec.pid, proc_table)
-            if rec
-            else _resource_usage_for_port(info["port"], proc_table) if port_open else
-            {"cpu_percent": None, "memory_rss_kb": None, "process_count": 0}
-        )
-        items.append({
-            "name": name,
-            "kind": info["kind"],
-            "port": info["port"],
-            "runtime": info["runtime"],
-            "dir": info["dir"],
-            "implemented": stack_dir.exists() and (stack_dir / "run").exists(),
-            "running": running,
-            "ready": running and (port_open or native),
-            "external": (not running) and port_open,
-            "status": status,
-            "port_open": port_open,
-            "pid": rec.pid if rec else None,
-            "started_at": rec.started_at if rec else None,
-            "uptime_s": int(now - rec.started_at) if rec else 0,
-            "cpu_percent": usage["cpu_percent"],
-            "memory_rss_kb": usage["memory_rss_kb"],
-            "process_count": usage["process_count"],
-        })
-    llm = state.llm_config
-    db = state.db_config
-    proxy_target = state.proxy_target
-    proxy_target_info = stacks.get(proxy_target) if proxy_target else None
-    proxy_target_port = proxy_target_info["port"] if proxy_target_info else None
-    proxy_port_open = _tcp_probe(PROXY_PORT)
-    proxy_target_open = _tcp_probe(proxy_target_port)
-    proxy_pid_alive = state.proxy_pid is not None and is_alive(state.proxy_pid)
-    return {
-        "stacks": items,
-        "proxy_target": proxy_target,
-        "proxy_port": PROXY_PORT,
-        "proxy": {
-            "target": proxy_target,
-            "target_port": proxy_target_port,
-            "target_port_open": proxy_target_open,
-            "port": PROXY_PORT,
-            "port_open": proxy_port_open,
-            "pid": state.proxy_pid,
-            "pid_alive": proxy_pid_alive,
-            "ok": proxy_port_open and proxy_target_open,
-        },
-        "db_driver": state.db_driver,
-        "db_config": {
-            "pg_host": db.pg_host,
-            "pg_port": db.pg_port,
-            "pg_db": db.pg_db,
-            "pg_user": db.pg_user,
-            "pg_pass_configured": bool(db.pg_pass),
-            "sqlite_path": db.sqlite_path,
-        },
-        "llm_config": {
-            "enabled": llm.enabled,
-            "provider": llm.provider,
-            "base_url": llm.base_url,
-            "model": llm.model,
-            "timeout_ms": llm.timeout_ms,
-            "user_agent": llm.user_agent,
-            "api_key_configured": bool(llm.api_key),
-        },
-        "now": now,
-    }
-
-# --------------------------------------------------------------
-# Web UI HTML（从同目录 hello-ui.html 读取；回退到内嵌空页面）
-# --------------------------------------------------------------
-def _load_web_html() -> str:
-    """运行时读取 hello-ui.html，文件不存在时返回一个简易提示页。"""
-    candidate = HERE / "hello-ui.html"
-    if candidate.exists():
-        try:
-            return candidate.read_text(encoding="utf-8")
-        except Exception as e:
-            pass  # fall through to fallback
-    # ── fallback：文件丢失时给出明确提示，而非白屏 ──
-    return (
-        '<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"/>'
-        '<title>HelloTime Pro · dev-manager</title>'
-        '<style>body{font-family:sans-serif;background:#0e0e1c;color:#f5f5fa;'
-        'display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0}'
-        '.box{text-align:center;padding:40px}</style></head><body>'
-        '<div class="box"><h2>&#x26A0; UI 文件缺失</h2>'
-        '<p>找不到 <code>scripts/hello-ui.html</code>，请检查仓库完整性。</p></div>'
-        '</body></html>'
-    )
-
-# --------------------------------------------------------------
-# 子命令：web（启动 :9090 控制台）
+# 子命令：web（启动 :9090：hello-ui + 管理控制台，见 admin/server）
 # --------------------------------------------------------------
 def cmd_web(args) -> int:
-    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-    from urllib.parse import urlparse, parse_qs
-
     host = getattr(args, "host", "127.0.0.1")
     port = getattr(args, "port", WEBUI_PORT)
+    uv = shutil.which("uv")
+    if not uv:
+        print(red("hello web 需要 uv：https://docs.astral.sh/uv/"))
+        print(dim("  其余子命令（start / stop / status …）不受影响。"))
+        return 127
+    if not (ADMIN_SERVER / "pyproject.toml").exists():
+        print(red(f"缺少 {ADMIN_SERVER.relative_to(REPO)}，请检查仓库完整性。"))
+        return 3
+    argv = [uv, "run", "--quiet", "--project", str(ADMIN_SERVER), "python", "-m", "hellotime_admin",
+            "--host", str(host), "--port", str(port)]
+    if getattr(args, "no_open", False):
+        argv.append("--no-open")
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(p for p in (str(ADMIN_SERVER), env.get("PYTHONPATH", "")) if p)
+    # exec：Ctrl+C / SIGTERM 直接交给服务进程，退出码即服务退出码。
+    os.execve(uv, argv, env)
+    return 0  # 不会到达
 
-    class Handler(BaseHTTPRequestHandler):
-        server_version = "HelloTimePro-DevManager/0.1"
+# --------------------------------------------------------------
+# 子命令：admin（管理控制台账号；只写 data/admin.db，标准库即可）
+# --------------------------------------------------------------
+def _read_password(args, prompt: str = "密码") -> str:
+    if getattr(args, "password_stdin", False):
+        return sys.stdin.readline().rstrip("\n")
+    pw = getpass.getpass(f"{prompt}（8–128 个字符）：")
+    if pw != getpass.getpass("再输入一次："):
+        raise admindb.AdminError("VALIDATION_ERROR", "两次输入的密码不一致")
+    return pw
 
-        def log_message(self, fmt, *a):  # 静默
-            pass
-
-        def _send_json(self, payload, status=200):
-            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
-            try:
-                self.send_response(status)
-                self.send_header("Content-Type", "application/json; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError, OSError):
-                pass
-
-        def _send_html(self, html, status=200):
-            body = html.encode("utf-8")
-            try:
-                self.send_response(status)
-                self.send_header("Content-Type", "text/html; charset=utf-8")
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError, OSError):
-                pass
-
-        def _send_static(self, file_path: Path, content_type: str):
-            try:
-                body = file_path.read_bytes()
-                self.send_response(200)
-                self.send_header("Content-Type", content_type)
-                self.send_header("Content-Length", str(len(body)))
-                self.send_header("Cache-Control", "no-store")
-                self.end_headers()
-                self.wfile.write(body)
-            except (BrokenPipeError, ConnectionResetError, OSError):
-                pass
-            except Exception:
-                self._send_json({"ok": False, "msg": "not found"}, 404)
-
-        def _read_body(self):
-            n = int(self.headers.get("Content-Length", "0") or "0")
-            if n <= 0:
-                return {}
-            try:
-                return json.loads(self.rfile.read(n).decode("utf-8"))
-            except Exception:
-                return {}
-
-        def do_GET(self):
-            u = urlparse(self.path)
-            path = u.path.rstrip("/") or "/"
-            if path in ("/", "/index.html"):
-                self._send_html(_load_web_html())
-                return
-            if path in ("/spec/styles/tokens.css", "/spec/styles/palette.css"):
-                self._send_static(ROOT / path.lstrip("/"), "text/css; charset=utf-8")
-                return
-            if path == "/api/snapshot":
-                self._send_json({"ok": True, "data": op_snapshot()})
-                return
-            if path.startswith("/api/health/"):
-                name = path[len("/api/health/"):]
-                self._send_json({"ok": True, "data": op_health(name)})
-                return
-            if path.startswith("/api/logs/"):
-                name = path[len("/api/logs/"):]
-                q = parse_qs(u.query)
-                n = 200
-                try:
-                    n = max(10, min(2000, int(q.get("n", ["200"])[0])))
-                except ValueError:
-                    pass
-                self._send_json({"ok": True, "data": {
-                    "name": name, "n": n, "content": op_logs(name, n),
-                }})
-                return
-            self._send_json({"ok": False, "msg": "not found"}, 404)
-
-        def do_POST(self):
-            u = urlparse(self.path)
-            path = u.path.rstrip("/") or "/"
-            body = self._read_body()
-            if path.startswith("/api/start/"):
-                self._send_json({"ok": True, "result": op_start(path[len("/api/start/"):])})
-                return
-            if path.startswith("/api/stop/"):
-                self._send_json({"ok": True, "result": op_stop(path[len("/api/stop/"):])})
-                return
-            if path.startswith("/api/stop-external/"):
-                self._send_json({"ok": True, "result": op_stop_external(path[len("/api/stop-external/"):])})
-                return
-            if path.startswith("/api/restart/"):
-                name = path[len("/api/restart/"):]
-                op_stop(name)
-                res = op_start(name)
-                self._send_json({"ok": True, "result": res})
-                return
-            if path.startswith("/api/clear-log/"):
-                name = path[len("/api/clear-log/"):]
-                self._send_json({"ok": True, "result": op_clear_log(name)})
-                return
-            if path == "/api/switch":
-                target = str(body.get("backend", "")).strip()
-                self._send_json({"ok": True, "result": op_switch(target)})
-                return
-            if path == "/api/db-driver":
-                drv = str(body.get("driver", "")).strip()
-                self._send_json({"ok": True, "result": op_set_db_driver(drv)})
-                return
-            if path == "/api/db-config":
-                self._send_json({"ok": True, "result": op_set_db_config(body)})
-                return
-            if path == "/api/llm-config":
-                self._send_json({"ok": True, "result": op_set_llm_config(body)})
-                return
-            if path == "/api/restart-all":
-                state = State.load()
-                sweep_dead(state)
-                names = list(state.processes.keys())
-                results = []
-                for n in names:
-                    results.append({"name": n, **op_stop(n)})
-                for n in names:
-                    results.append({"name": n, **op_start(n)})
-                self._send_json({"ok": True, "result": {"ok": True, "msg": f"已重启 {len(names)} 个", "results": results}})
-                return
-            if path == "/api/stop-all":
-                state = State.load()
-                sweep_dead(state)
-                names = list(state.processes.keys())
-                results = [{"name": n, **op_stop(n)} for n in names]
-                self._send_json({"ok": True, "result": {"ok": True, "msg": f"已停止 {len(names)} 个", "results": results}})
-                return
-            self._send_json({"ok": False, "msg": "not found"}, 404)
-
-    print(bold("\nHelloTime Pro · Web UI"))
-    print(f"  监听: {cyan(f'http://{host}:{port}')}")
-    print(dim("  按 Ctrl+C 退出\n"))
-    if not getattr(args, "no_open", False):
-        try:
-            import webbrowser
-            webbrowser.open(f"http://{host}:{port}")
-        except Exception:
-            pass
+def cmd_admin_create(args) -> int:
     try:
-        ThreadingHTTPServer((host, port), Handler).serve_forever()
-    except KeyboardInterrupt:
-        print(dim("\n已退出。"))
+        admin = admindb.create_admin(args.email, _read_password(args), args.name)
+    except admindb.AdminError as e:
+        print(red(str(e)))
+        return 2
+    admindb.record_audit("admin.create", target_type="admin", target_id=admin["id"],
+                         target_label=admin["email"], message="命令行创建管理员")
+    print(green(f"✓ 已创建管理员 {admin['email']}（{admin['displayName']}）"))
+    print(dim(f"  账号库: {admindb.db_path()}"))
+    return 0
+
+def cmd_admin_list(args) -> int:
+    admins = admindb.list_admins()
+    if not admins:
+        print(dim("（还没有管理员，用 `hello admin create <邮箱>` 创建）"))
         return 0
-    except OSError as e:
-        print(red(f"启动失败: {e}"))
-        if "Address already in use" in str(e):
-            print(dim(f"  端口 {port} 被占用，可用 --port 指定其他端口"))
-        return 7
+    print(dim(f"  {'email':<32} {'name':<16} {'state':<8} {'last login'}"))
+    for a in admins:
+        state = red("停用") if a["disabled"] else green("正常")
+        print(f"  {a['email']:<32} {a['displayName']:<16} {state:<8} {a['lastLoginAt'] or '-'}")
+    return 0
+
+def cmd_admin_passwd(args) -> int:
+    admin = admindb.find_admin_by_email(args.email)
+    if not admin:
+        print(red(f"管理员不存在: {args.email}"))
+        return 2
+    try:
+        admindb.set_password(admin["id"], _read_password(args, "新密码"))
+    except admindb.AdminError as e:
+        print(red(str(e)))
+        return 2
+    admindb.record_audit("admin.password", target_type="admin", target_id=admin["id"],
+                         target_label=admin["email"], message="命令行重置密码")
+    print(green(f"✓ 已重置 {admin['email']} 的密码"))
     return 0
 
 # --------------------------------------------------------------
@@ -1379,11 +454,24 @@ def build_parser() -> argparse.ArgumentParser:
     lg.add_argument("-n", type=int, default=200, help="行数，默认 200")
     lg.set_defaults(func=cmd_logs)
 
-    web = sub.add_parser("web", help="启动 Web UI 控制台")
+    web = sub.add_parser("web", help="启动 :9090（hello-ui + 管理控制台）")
     web.add_argument("--host", default="127.0.0.1")
     web.add_argument("--port", type=int, default=WEBUI_PORT)
     web.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     web.set_defaults(func=cmd_web)
+
+    adm = sub.add_parser("admin", help="管理控制台的管理员账号")
+    adm_sub = adm.add_subparsers(dest="admin_cmd", required=True)
+    ac = adm_sub.add_parser("create", help="创建管理员")
+    ac.add_argument("email")
+    ac.add_argument("--name", help="显示名，默认取邮箱 @ 前部分")
+    ac.add_argument("--password-stdin", action="store_true", help="从标准输入读一行作为密码（脚本用）")
+    ac.set_defaults(func=cmd_admin_create)
+    adm_sub.add_parser("list", help="列出管理员").set_defaults(func=cmd_admin_list)
+    ap = adm_sub.add_parser("passwd", help="重置管理员密码")
+    ap.add_argument("email")
+    ap.add_argument("--password-stdin", action="store_true", help="从标准输入读一行作为密码（脚本用）")
+    ap.set_defaults(func=cmd_admin_passwd)
     return p
 
 def main(argv=None) -> int:
