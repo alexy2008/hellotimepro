@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# 编译 Wails 桌面壳：同步规范资源 spec/desktop/windows → go vet → go build（产物 bin/hellotime-wails，gitignored）。
+#
+# go:embed 只能嵌入模块目录内的普通文件——软链会报 "cannot embed irregular file"，
+# ../ 路径会报 "invalid pattern syntax"。所以把契约规定的壳窗口页面 spec/desktop/windows 现场拷进
+# ./spec-windows 再编译：拷的是每次构建时的现成文件，源头只有 spec 一份，不会漂移。
+# 注入片段与出图库本来就在本目录 inject/、third_party/，直接嵌入。
+#
+# 出 .app / 安装包、以及打包被内嵌前端的构建产物（生产模式）不在本脚本范围，见 README。
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE"
+QUIET=false; [[ "${1:-}" == "--quiet" ]] && QUIET=true
+
+command -v go >/dev/null 2>&1 || { echo "需要 Go 1.21+，请先安装。" >&2; exit 1; }
+export GOTOOLCHAIN=auto   # go.mod 要求的 Go 版本由工具链自动下载
+if [[ "$(uname)" == "Darwin" ]]; then
+  # Wails 的 cgo 目标文件按当前系统版本编译，链接器默认 11.0，会刷屏版本警告：统一最低版本
+  export MACOSX_DEPLOYMENT_TARGET=11.0 CGO_CFLAGS="-mmacosx-version-min=11.0" CGO_LDFLAGS="-mmacosx-version-min=11.0"
+fi
+
+rsync -a --delete ../../spec/desktop/windows/ spec-windows/
+cp ../../spec/desktop/icon.png spec-icon.png   # 应用图标（契约 3.6），同理只能拷
+$QUIET || echo "go vet + go build（首次会下载 Go 工具链与依赖）…"
+go vet ./...
+go build -o bin/hellotime-wails .
+$QUIET || echo "✓ Wails 壳编译通过 → bin/hellotime-wails"

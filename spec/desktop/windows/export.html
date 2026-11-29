@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>导出胶囊</title>
+  <link rel="stylesheet" href="shell-window.css" />
+</head>
+<body>
+  <h1>导出胶囊</h1>
+  <label class="field">
+    <span>胶囊码</span>
+    <input id="code" class="code" maxlength="8" autocomplete="off" spellcheck="false" placeholder="8 位字母或数字" />
+  </label>
+  <p id="source" class="hint">输入胶囊码，或在胶囊页 / 复制胶囊码后再打开本窗口。</p>
+  <fieldset>
+    <legend>格式</legend>
+    <label><input type="radio" name="format" value="json" checked /> JSON</label>
+    <label><input type="radio" name="format" value="md" /> Markdown</label>
+    <label><input type="radio" name="format" value="png" /> 卡片图 PNG</label>
+  </fieldset>
+  <p id="notice" class="notice" hidden></p>
+  <div class="actions">
+    <button id="cancel" type="button">取消</button>
+    <button id="submit" class="primary" type="button">导出</button>
+  </div>
+  <script src="export.js"></script>
+</body>
+</html>

@@ -1,0 +1,8 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "shell-windows",
+  "description": "壳自有窗口（导出对话框 / 关于本壳）：页面来自 shell:// 自定义协议，需按远程来源放行",
+  "windows": ["export", "about"],
+  "remote": { "urls": ["shell://localhost/*", "http://shell.localhost/*"] },
+  "permissions": ["core:default"]
+}

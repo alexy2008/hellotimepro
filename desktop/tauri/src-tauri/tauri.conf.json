@@ -1,10 +1,10 @@
 {
   "$schema": "../node_modules/@tauri-apps/cli/config.schema.json",
-  "productName": "HelloTime Pro",
+  "productName": "HelloTime Pro -- Tauri",
   "version": "1.0.0",
   "identifier": "pro.hellotime.tauri",
   "build": {
-    "frontendDist": "../../../frontends/svelte/dist",
+    "frontendDist": "../../../frontends/react-ts/dist",
     "devUrl": "http://localhost:7191",
     "beforeDevCommand": "",
     "beforeBuildCommand": ""
@@ -12,17 +12,19 @@
   "app": {
     "windows": [
       {
-        "title": "HelloTime Pro · Tauri",
+        "title": "HelloTime Pro -- Tauri",
         "width": 1180,
         "height": 820,
         "minWidth": 380,
         "resizable": true,
-        "fullscreen": false
+        "fullscreen": false,
+        "label": "main"
       }
     ],
     "security": {
       "csp": null
-    }
+    },
+    "withGlobalTauri": true
   },
   "bundle": {
     "active": true,

@@ -9,7 +9,6 @@ import { SKIN_LABEL, useUi, type Skin } from "@/stores/ui";
 import { toast } from "@/stores/feedback";
 import { api } from "@/api/client";
 import type { HealthData, StackItem } from "@/types";
-import { desktopStack } from "@/utils/desktop";
 
 export function Avatar({ id, className }: { id: string | null | undefined; className?: string }) {
   const a = avatarOf(id);
@@ -44,9 +43,8 @@ export function TechIcon({ item, className }: { item: Pick<StackItem, "name" | "
   );
 }
 
-/** 本前端自己的技术栈（页脚与关于页用）；被 Electron 内嵌时追加桌面壳 */
+/** 本前端自己的技术栈（页脚与关于页用） */
 export const FRONTEND_STACK: StackItem[] = [
-  ...desktopStack().map((d) => ({ role: d.role, name: d.name, version: "", iconUrl: d.iconUrl })),
   { role: "framework", name: "React", version: "19", iconUrl: "/static/icons/react.svg" },
   { role: "language", name: "TypeScript", version: "5.7", iconUrl: "/static/icons/typescript.svg" },
   { role: "build", name: "Vite", version: "6", iconUrl: null },

@@ -1,0 +1,9 @@
+[project]
+name = "hellotime-desktop-pywebview"
+version = "1.0.0"
+description = "HelloTime Pro · pywebview 桌面壳（Python + 系统 WebView，内嵌 Solid 前端）"
+requires-python = ">=3.11"
+dependencies = ["pywebview==6.2.1"]
+
+[tool.uv]
+package = false

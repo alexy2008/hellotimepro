@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# 打包 Deno desktop 壳：deno desktop 会类型检查并产出 "bin/HelloTime Pro -- Deno desktop.app"（gitignored；--output 不写扩展名，macOS 上自动补 .app；.app 名即程序坞里的应用名）。
+#
+# `deno desktop` 只打包、不运行；权限在打包时烘焙进二进制（运行时没有权限提示）：
+#   --allow-net   Deno.serve 供给壳窗口页面
+#   --allow-read  读嵌入的壳窗口页面、注入片段与被内嵌前端的 package.json
+#   --allow-write 写导出文件
+#   --allow-env   读 RENDERER_URL 与自测变量
+#   --allow-run   借 pbpaste / osascript 读剪贴板、弹保存框（2.9 尚无对应 API）
+# --include 把壳窗口页面（spec/desktop/windows）、注入片段、桥脚本和被内嵌前端的 package.json（关于窗显示版本）嵌进二进制；ENGINE=cef ./build 可换自带 Chromium 后端。
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE"
+QUIET=false; [[ "${1:-}" == "--quiet" ]] && QUIET=true
+
+command -v deno >/dev/null 2>&1 || { echo "需要 Deno 2.9+（brew install deno），请先安装。" >&2; exit 1; }
+mkdir -p bin
+LOG="$(mktemp -t deno-desktop-build)"
+if ! deno desktop \
+    --allow-net --allow-read --allow-write --allow-env --allow-run \
+    --include ../../spec/desktop/windows --include inject --include third_party --include shell-bridge.js \
+    --include ../../frontends/svelte/package.json \
+    --backend "${ENGINE:-webview}" \
+    --icon ../../spec/desktop/icon.png \
+    --output "bin/HelloTime Pro -- Deno desktop" \
+    main.ts >"$LOG" 2>&1; then
+  cat "$LOG" >&2; exit 1
+fi
+$QUIET || grep -v "^\s*$" "$LOG" | sed 's/\x1b\[[0-9;]*m//g' | grep -E "experimental|Check|Bundle" || true
+$QUIET || echo "✓ Deno desktop 壳打包通过 → bin/HelloTime Pro -- Deno desktop.app"

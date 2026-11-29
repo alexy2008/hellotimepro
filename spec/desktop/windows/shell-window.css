@@ -1,0 +1,60 @@
+/* 壳自有窗口（导出对话框 / 关于本壳）的样式。
+ * 这些窗口不属于被内嵌前端，故不用 2.0 皮肤，而是贴近系统原生外观：
+ * 只用 CSS 系统颜色（Canvas / CanvasText / Field / Highlight …）+ system-ui 字体，
+ * 明暗跟随操作系统，不写死任何色值。 */
+:root {
+  color-scheme: light dark;
+  font: 13px/1.5 system-ui, -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; }
+body {
+  background: Canvas;
+  color: CanvasText;
+  padding: 18px 20px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  -webkit-user-select: none;
+  user-select: none;
+}
+h1 { font-size: 15px; font-weight: 600; margin: 0; }
+.hint, .muted { color: GrayText; font-size: 12px; margin: 0; }
+label.field { display: flex; flex-direction: column; gap: 6px; }
+input.code {
+  font: 600 18px/1.2 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  padding: 8px 10px;
+  border: 1px solid GrayText;
+  border-radius: 6px;
+  background: Field;
+  color: FieldText;
+  -webkit-user-select: text;
+  user-select: text;
+}
+input.code:focus { outline: 2px solid Highlight; outline: 2px solid AccentColor; outline-offset: 1px; }
+input.code[aria-invalid="true"] { border-color: Mark; }
+fieldset { border: 0; padding: 0; margin: 0; display: flex; gap: 14px; flex-wrap: wrap; }
+legend { padding: 0; margin-bottom: 6px; }
+fieldset label { display: inline-flex; align-items: center; gap: 5px; }
+.notice { margin: 0; padding: 8px 10px; border-radius: 6px; border: 1px solid GrayText; font-size: 12px; }
+.notice[hidden] { display: none; }
+.notice[data-tone="error"] { border-color: Mark; }
+.notice[data-tone="ok"] { border-style: dashed; word-break: break-all; }
+.actions { margin-top: auto; display: flex; justify-content: flex-end; gap: 8px; }
+button {
+  font: inherit;
+  min-width: 76px;
+  padding: 5px 14px;
+  border-radius: 6px;
+  border: 1px solid GrayText;
+  background: ButtonFace;
+  color: ButtonText;
+}
+button.primary { background: Highlight; color: HighlightText; border-color: transparent; }
+button.primary { background: AccentColor; color: AccentColorText; }
+button:disabled { opacity: 0.5; }
+dl.info { margin: 0; display: grid; grid-template-columns: max-content 1fr; gap: 6px 14px; }
+dl.info dt { color: GrayText; }
+dl.info dd { margin: 0; word-break: break-all; -webkit-user-select: text; user-select: text; }

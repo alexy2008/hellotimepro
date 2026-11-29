@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Electron 壳层自测：自动走一遍「导出胶囊」整条链路（不含鼠标点击与原生保存框）。
+#
+#   预填（主窗口在广场）→ 导出 JSON / Markdown / 卡片图 PNG（主窗口导航到胶囊页、
+#   注入脚本取数据或出图、壳写文件）→ 再次预填应读到当前胶囊页的码 → 页面内「导出胶囊」按钮
+#   存在、样式照抄前端按钮、点击能到达壳 → 不存在的码应报查无此胶囊
+#
+# 前置：:9080 背后有一个就绪的后端且有演示数据（./scripts/db seed）。
+# 会真的打开一个 Electron 窗口，跑完自动退出。产物与 report.json 留在输出目录供查看。
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+API="${API:-http://localhost:9080}"
+
+# 取一枚演示胶囊：优先已开启的（有正文），否则取第一枚
+CODE="${HELLO_SELFTEST_CODE:-$(curl -sf "$API/api/v1/plaza/capsules?pageSize=50" | python3 -c '
+import json, sys
+items = json.load(sys.stdin)["data"]["items"]
+opened = [i for i in items if i["isOpened"]]
+print((opened or items)[0]["code"])
+')}"
+OUT="${HELLO_SELFTEST_OUT:-$(mktemp -d -t hellotime-electron-selftest)}"
+echo "自测胶囊码：$CODE；输出目录：$OUT"
+
+HELLO_SELFTEST_CODE="$CODE" HELLO_SELFTEST_OUT="$OUT" "$HERE/run"
+
+python3 - "$OUT" "$CODE" <<'PY'
+import json, pathlib, sys
+out, code = pathlib.Path(sys.argv[1]), sys.argv[2]
+report = json.loads((out / "report.json").read_text())
+for s in report["steps"]:
+    if s["step"] == "entry":
+        print(" ", s["step"], "→", {k: s.get(k) for k in ("present", "sameClass", "clicked")})
+    else:
+        print(" ", s["step"], "→", s.get("status") or {k: s.get(k) for k in ("pageCode", "draft")})
+cap = json.loads((out / f"capsule-{code}.json").read_text())["capsule"]
+assert cap["code"] == code, "JSON 里的胶囊码不对"
+md = (out / f"capsule-{code}.md").read_text()
+assert cap["title"] in md, "Markdown 缺标题"
+png = (out / f"capsule-{code}.png").read_bytes()
+assert png[:8] == b"\x89PNG\r\n\x1a\n" and len(png) > 10_000, "PNG 无效或过小"
+print(f"✓ 导出文件校验通过（PNG {len(png) // 1024} KB）")
+PY

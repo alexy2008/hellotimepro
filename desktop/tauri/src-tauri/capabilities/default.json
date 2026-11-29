@@ -1,12 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "enables the default permissions",
-  "windows": [
-    "main"
-  ],
-  "permissions": [
-    "core:default",
-    "dialog:default"
-  ]
+  "description": "主窗口（内嵌前端）：只需 core 权限，供注入片段经 invoke 回传结果",
+  "windows": ["main"],
+  "permissions": ["core:default"]
 }

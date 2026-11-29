@@ -1,0 +1,38 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>关于本壳</title>
+  <link rel="stylesheet" href="shell-window.css" />
+</head>
+<body>
+  <h1 id="title">关于本壳</h1>
+  <p class="muted">被内嵌前端自己的「关于」页展示前端与后端技术栈；这里只展示桌面壳这一层。</p>
+  <dl id="info" class="info"></dl>
+  <div class="actions">
+    <button id="close" class="primary" type="button">好</button>
+  </div>
+  <script>
+    "use strict";
+    // 桥：shellBridge.aboutInfo() → { title, rows: [{ label, value }] }；close()
+    const bridge = window.shellBridge;
+    document.getElementById("close").addEventListener("click", () => bridge.close());
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" || e.key === "Enter") bridge.close();
+    });
+    bridge.aboutInfo().then((info) => {
+      document.getElementById("title").textContent = info.title;
+      document.title = info.title;
+      const dl = document.getElementById("info");
+      for (const row of info.rows) {
+        const dt = document.createElement("dt");
+        dt.textContent = row.label;
+        const dd = document.createElement("dd");
+        dd.textContent = row.value;
+        dl.append(dt, dd);
+      }
+    });
+  </script>
+</body>
+</html>

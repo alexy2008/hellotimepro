@@ -412,7 +412,7 @@
 | `desktop/electron/` | 自带 Chromium 壳 | 业界事实标准（~100–200MB）；**内嵌 React**；原生桥走 Node `fs` + IPC；Playwright 原生支持其 E2E |
 
 > **Electron vs Tauri 差异化（避免重复）**：两者壳层哲学相反——「自带引擎 vs 借系统 WebView」「JS 壳 vs Rust 壳」，是真实世界做桌面 Web 应用的核心选择题。为让对比成为承重墙而非一张包体积表：① **内嵌不同前端**（Electron→React，Tauri→Svelte/Solid），各自多演示一套 SPA 接壳；② **各真用一次原生桥**——同一功能导出到本地文件，Electron 走 Node `fs` + IPC、Tauri 走 Rust `command`，让 IPC/命令模型差异落到代码里。（落地时导出内容定为**应用信息**而非"我的胶囊"：后者需鉴权，见下文取消说明。）
-| `desktop/swiftui/` | macOS 原生声明式 UI | SF 字体 + Material 模糊，平台原生质感；**仅 Apple 平台** |
+| `desktop/swiftui/`（2026-11-27 废弃） | macOS 原生声明式 UI | SF 字体 + Material 模糊，平台原生质感；**仅 Apple 平台** |
 | `desktop/winui3/` | Windows 原生（WinAppSDK） | Fluent + Mica/Acrylic；**需 Windows 工具链**（已有 Windows 机）；**仅 Windows** |
 | `desktop/qt-pyside/` | Qt Quick/QML + PySide6（自绘引擎） | 声明式 QML + Python 逻辑；跨 Linux/mac/Win 同源；**项目首个 Linux 原生桌面**；呼应 `backends/fastapi` 的 Python |
 | `desktop/flutter/` | 一码多端（与 `mobile/flutter` 同源工程） | Skia/Impeller 自绘；`flutter run -d macos/linux`，桌面布局分支；Linux 桌面亦覆盖 |
@@ -677,9 +677,9 @@
 - 端到端：`hello start wechat` → DevTools `cli open --project` 打开工程 → 用户在工具里点「编译」→ fastapi 日志新增 `GET /api/v1/avatars 200`、`GET /api/v1/plaza/capsules?...&pageSize=15 200`、`GET /api/v1/health 200`、`GET /api/v1/capsules/{code} 200`，广场→详情导航链路打通；头像 PNG 在模拟器里正确渲染（用户目验确认）。
 - 待补：小程序自动化测试（miniprogram-automator）核心旅程。移动端 5 个实现（ios/android/flutter-mobile/react-native/wechat）至此**全部落地**。
 
-### M6 · 桌面端重构：桌面 APP + 原生桌面端
+### M6 · 桌面端重构：桌面 APP + 原生桌面端（桌面 APP 已完成，原生端待开工）
 
-**状态**：📝 规划已定（2026-11-26），未开工。M5 桌面端「Web 壳 + 原生复刻 Web 界面」的定位调整为两组：
+**状态**：🚧 进行中。规划定于 2026-11-26；**桌面 APP 5/5 已落地**（2026-11-27）：electron（内嵌 angular）、tauri（内嵌 react-ts）、wails（内嵌 vue3-ts）、pywebview（内嵌 solid）、deno-desktop（内嵌 svelte），五壳 `./test` 壳层自测全部 PASS（见下「桌面 APP 落地记录」）；原生桌面端方案 2026-11-29 定稿、待开工（`docs/06-desktop-native.md`）；M5 的四个原生复刻端（swiftui / flutter / qt-pyside / winui3）已标记废弃并从 `hello` 与 Web UI 移除，`docs/desktop-comparison.md` 已按五壳重写。M5 桌面端「Web 壳 + 原生复刻 Web 界面」的定位调整为两组：
 
 - **桌面 APP**：只用**薄封装现有前端**的 Web 壳，**不复制前端代码**；每个壳内嵌一个不同的前端，5 壳对 5 前端。
 - **原生桌面端**：功能与 Web 对齐，但**不复刻 Web 界面**，按各平台最强的表现手段重新设计（见下文与 `docs/06-desktop-native.md`）。（2026-11-26 原计划做「桌面 Admin」管理员系统，2026-11-28 曾扩展为管理控制台并做了后端，2026-11-29 放弃，见下文。）2026-11-28 扩展为管理控制台（React Web + 4 原生，均在 `admin/`），见下文与 `docs/06-admin-console.md`。
@@ -698,7 +698,9 @@
 
 > 光谱：Electron「什么都自带」→ Tauri / Wails / pywebview「借系统 WebView + 各自原生语言桥」→ Deno desktop「同一份代码在系统 WebView 与自带 Chromium 间切换」。五种桥接模型各不相同，构成承重对比。
 >
-> 落选：NW.js（与 Electron 同类）、Electrobun（生态未稳）、Photino（C# 已由 winui3 原生端 覆盖）、Neutralinojs（与 Deno desktop 同属纯 JS 路线，后者运行时更完整，且有引擎切换这一独有教学点）。
+> 落选：NW.js（与 Electron 同类）、Electrobun（生态未稳）、Photino（C# 已由 winui3 原生端覆盖）、Neutralinojs（与 Deno desktop 同属纯 JS 路线，后者运行时更完整，且有引擎切换这一独有教学点）。
+
+**契约先行**：壳层功能的行为、文件格式、`window.shellBridge` 接口与自测协议写在 `spec/desktop/shell.md`（2026-11-27 起）；导出对话框与关于窗页面作为规范资源放在 `spec/desktop/windows/`，五壳原样使用——与五个前端共用 `spec/styles` 同一个规矩：要对比的各自实现，不对比的统一。注入片段与出图库由各壳自持一份（`inject/`、`third_party/`）。
 
 **不复制前端代码的规则**
 
@@ -735,6 +737,43 @@
 **风险**：Deno desktop 自 Deno 2.9.0（2026-06）引入，官方标注**实验性**——锁定版本、技术指南注明「前沿观察」、排五壳最后；纯 Vite SPA 非其官方主路径（需几行 `Deno.serve` 托管 `dist/`），能否引用仓库外路径 / 跟随软链文档未写，落地时先实测；系统 WebView 后端下无 DevTools（仅 CEF 有）。
 
 **落地顺序**：electron（改内嵌 angular）→ tauri（改内嵌 react）→ wails → pywebview → deno-desktop。
+
+#### 桌面 APP 落地记录
+
+##### Electron + Tauri 改造（2026-11-27）
+
+- **内嵌前端换位**：electron → `frontends/angular`（7190，`ng serve --proxy-config` 指向壳目录生成的 `.proxy.conf.json`，不改写前端目录文件）；tauri → `frontends/react-ts`（7191）。M5 时 React/Svelte 为桌面壳加的感知代码（`react-ts/src/utils/desktop.ts`、两处 `public/desktop-icons/`、`VITE_DESKTOP_SHELL`）已删除，前端回到完全不感知壳；React lint + 单测通过。M5 的「导出应用信息」与 Electron 主窗口 preload 一并移除。
+- **共享壳层**（后于同日拆分，见下「目录整理」）：新建 `desktop/shared`——壳自有窗口界面（导出对话框 / 关于本壳，系统颜色、明暗跟随系统）、注入片段（probe / fetch-capsule / render-card，只读 `spec/ui/testids.md` 钩子）、vendored html-to-image 1.11.13。各壳只实现 `window.shellBridge`。
+- **两壳的桥**：Electron 用 preload + `contextBridge`，注入主窗口用 `executeJavaScript` 直接取值；Tauri 壳窗口页面走自定义协议 `shell://`（`include_bytes!` 编译期嵌入，capabilities 按远程来源放行），桥由 `initialization_script` 注入，主窗口 `eval` 无返回值、片段经 `invoke("page_result")` 回传、Rust 用 oneshot 按 id 等待。剪贴板 Tauri 侧用 `tauri-plugin-clipboard-manager`。两壳都不发网络请求，Tauri 不需要 reqwest。
+- **出图三个坑**（均在 `render-card.js` 统一处理）：CSS 入场动画在克隆里从透明第一帧重播 → 出图时临时 `animation:none`；琥珀邮戳内联 SVG 丢 fill 画成黑块 → 临时内联计算样式；React `.wrap--narrow` 的 `margin: auto` 被固化成像素外边距、WKWebView 下整体右移被裁 → 克隆根节点 `margin: 0`。
+- **自测**：两壳新增 `./test`（`HELLO_SELFTEST_CODE` / `HELLO_SELFTEST_OUT` 自测模式）：真开窗口，预填 → JSON / Markdown / PNG 导出（壳直接写文件）→ 回读预填得当前胶囊页码 → 不存在的码得 notfound，再校验产物。fastapi + PostgreSQL、演示胶囊 EXAM1225 下两壳均 PASS，PNG 目视检查完整。鼠标点击与原生保存框未自动化，需人工点一次。
+
+##### Wails + pywebview + Deno desktop 落地（2026-11-27）
+
+- **wails**（`desktop/wails`，Go，Wails v3.1.0 正式版，内嵌 `frontends/vue3-ts` @7193）：本机 Go 1.21 靠 `GOTOOLCHAIN=auto` 自动拉 Go 1.26。所有窗口走壳自写的资源服务器 handler：`/__shell/*` 供壳窗口、`/wails/runtime.js` 供运行时、其余反代 Vite。两个关键处理——`go:embed` 不认软链与 `..`，`./build` 先把 `desktop/shared` 同步到 gitignored 的 `shared/`；`ExecJS` 要等页面发出 `wails:runtime:ready` 才执行，反代层往 HTML 插一行 `/wails/runtime.js`。主窗口结果经 `Call.ByName("main.ShellService.PageResult")` 回传、Go 用 channel 等待。
+- **pywebview**（`desktop/pywebview`，Python，pywebview 6.2.1 + uv，内嵌 `frontends/solid` @7194）：壳窗口页面由 `app.py` 自起的 127.0.0.1 标准库 HTTP 服务直读仓库供给；js_api 只挂在两个壳窗口上；主窗口注入用 `evaluate_js` + 回调等 Promise。必须关掉默认无痕（`private_mode=False`，否则前端登录态与皮肤每次丢失）、打开 `text_select`；菜单不支持快捷键；剪贴板 macOS 用 pyobjc `NSPasteboard`。
+- **deno-desktop**（`desktop/deno-desktop`，TypeScript，Deno 2.9.8 `deno desktop`，实验性，内嵌 `frontends/svelte` @7195）：`deno desktop` 只打包不运行，`./run` 先打 `.app` 再启动；权限打包时烘焙。实测撞到的文档外行为：`executeJs` 返回 `{ ok, value }` 信封（类型声明说直接返回值）且不等 Promise；启动导航会覆盖早先的 `navigate`（改为根路径 302 到前端）；主窗口在另一窗口的绑定调用未返回时导航，新页面绑定回传卡死（`prepare` 拆成 `prepareStart` + `preparePoll`）；无原生保存框与剪贴板 API（macOS 借 `osascript` 弹 NSSavePanel、`pbpaste` 读剪贴板）。CEF 后端未测。
+- **编排**：`scripts/hello` 登记 `wails`(7193) / `pywebview`(7194) / `deno-desktop`(7195，别名 `deno`)，`doctor` 增加 Deno 与 uv 检查；`hello start wails` / `hello stop wails` 起停干净。
+- **自测**：三壳 `./test` 均 PASS（fastapi + PostgreSQL，演示胶囊 EXAM1225），PNG 目视检查完整。WebKit 系三壳的卡片图里作者头像与昵称略有重叠，Chromium 下没有，属 html-to-image 在 WebKit 下的渲染差异，不影响胶囊码与标题。
+
+##### 页面内「导出胶囊」按钮（2026-11-27）
+
+- **契约**：`spec/desktop/shell.md` 新增 3.4「页面内入口」与 5.1「主窗口通道」，第 2 节的「不让前端感知壳」放宽为「前端源码不改、前端代码不依赖壳；壳可往页面里追加第 3.4 节规定的入口」。
+- **注入脚本**：`inject/export-button.js`（当时在 `desktop/shared`，现各壳自持一份）——在胶囊详情页 `copy-code` 后插按钮，class 照抄 `copy-code`（于是随皮肤与明暗变化），`MutationObserver` 守着被前端重渲染冲掉的情况；`check-entry.js` 供自测；卡片图出图时用 `filter` 排除 `data-shell` 节点。自测协议加 `entry` 步骤（按钮存在、类名相同、点击到达壳）。
+- **五壳的注入时机与通道**：Electron 主窗口新增只暴露一个函数的 `main-preload.cjs`；Tauri `on_page_load` + `invoke("page_open_export")`；Wails 反代时插 `/__shell/page-entry.js` + `Call.ByName`；pywebview 主窗口挂只有 `open_export` 的 js_api；Deno `load` 事件 + `bind("openExport")`。
+- **Deno 新坑**：主窗口在对话框后面时页面定时器似被节流，出图与入口检查跑不完——导出期间先把主窗口带到前台；而 `focus()` 也必须放在绑定调用之外，否则回传丢失。剪贴板 `pbpaste` 在 `.app` 环境下中文乱码，显式设 `LANG`。
+- **验证**：五壳 `./test` 全部 PASS（`entry` 三项全真）；浏览器中对 React 前端目视检查时笺 / 琥珀 × 亮 / 暗，切换皮肤与 SPA 内跳转后按钮被补回且唯一。
+
+##### 目录整理：去掉 desktop/shared（2026-11-27）
+
+- `desktop/` 下不再有共享目录：导出对话框与关于窗页面（规范资源）移到 `spec/desktop/windows/`，契约第 7 节改为「规范资源 MUST 原样使用 + 注入片段各壳自持」；注入片段（约 140 行）与 html-to-image 各壳在 `inject/`、`third_party/` 自持一份，接受少量相同代码以换取每个壳目录自成一体。
+- 出图库目录统一叫 `third_party/` 而不是 `vendor/`：Go 模块里的 `vendor/` 会触发依赖 vendoring 模式，Wails 编译失败。Wails 构建时改为把 `spec/desktop/windows` 同步到 gitignored 的 `spec-windows/`。
+- 五壳 `./build` + `./test` 全部重跑通过。
+
+##### 统一应用图标与名称（2026-11-27）
+
+- 此前五壳开发模式下图标五花八门：Electron 显示 Electron 图标、Tauri 是脚手架默认图标、Wails 裸二进制与 Deno `.app` 没有图标、pywebview 显示 Python。契约新增 3.6：图标统一 `spec/desktop/icon.png`（由 `spec/assets/logo.svg` 生成 1024px），应用名统一 `HelloTime Pro -- <壳名>`。
+- 各壳做法见对比文档 §6；开发模式下 Electron 的进程名、pywebview 的进程名（`python3`）改不掉，已在 README 注明。五壳 `./build` + `./test` 通过；程序坞图标属系统界面，自测覆盖不到，需目视确认。
 
 #### 原生桌面端（设计见 `docs/06-desktop-native.md`）
 

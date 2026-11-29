@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 校验 pywebview 桌面壳：uv sync + 字节码编译检查（Python 不需要编译出产物）。
+#
+# 注：出独立 .app / .exe 需 PyInstaller 等打包工具，并把 spec/desktop/windows、本目录的 inject/ third_party/ 与被内嵌前端的构建产物
+# 一并带上；不在本脚本范围，见 README。
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE"
+
+command -v uv >/dev/null 2>&1 || { echo "需要 uv（https://docs.astral.sh/uv/），请先安装。" >&2; exit 1; }
+uv sync --quiet
+uv run --quiet python -m py_compile app.py
+node --check shell-bridge.js
+echo "✓ pywebview 壳校验通过"

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# 启动 Tauri 桌面壳（系统 WebView + Rust，内嵌 Svelte 前端）。
+# 启动 Tauri 桌面壳（系统 WebView + Rust，薄封装内嵌 React 前端，不复制前端代码）。
 #
 # 流程：
-#   1. 确保自身与内嵌前端（frontends/svelte）依赖就绪
-#   2. 在端口 7191 拉起 Svelte 的 Vite dev server（/api → :9080 代理沿用前端配置）
+#   1. 确保自身与内嵌前端（frontends/react-ts）依赖就绪
+#   2. 在端口 7191 拉起 React 的 Vite dev server（/api → :9080 代理沿用前端配置）
 #   3. 等待渲染层就绪后 `tauri dev`（首次会编译 Rust，耗时数分钟）
 #   4. 退出时连带停止 Vite 子进程
 #
@@ -14,7 +14,7 @@ set -euo pipefail
 HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 cd "$HERE"
 
-FRONTEND_DIR="$HERE/../../frontends/svelte"
+FRONTEND_DIR="$HERE/../../frontends/react-ts"
 FRONTEND_PORT=7191
 RENDERER_URL="http://localhost:${FRONTEND_PORT}"
 BACKEND_PROXY="${BACKEND_PROXY:-http://localhost:9080}"
@@ -36,11 +36,9 @@ fi
 [[ -d node_modules ]] || { echo "首次运行：npm install（含 @tauri-apps/cli）"; npm install --silent; }
 [[ -d "$FRONTEND_DIR/node_modules" ]] || { echo "内嵌前端首次安装：npm install"; (cd "$FRONTEND_DIR" && npm install --silent); }
 
-# 拉起内嵌 Svelte 前端的 Vite dev server（端口 7191，严格端口）
+# 拉起内嵌 React 前端的 Vite dev server（端口 7191，严格端口）
 echo "启动内嵌前端 Vite dev server → ${RENDERER_URL}（后端代理 ${BACKEND_PROXY}）"
-# VITE_DESKTOP_SHELL=tauri 让内嵌前端在关于页/页脚显示桌面端技术栈；
-# 独立运行（hello start svelte）不带此变量，故 SPA 不显示桌面内容。
-BACKEND_PROXY="$BACKEND_PROXY" VITE_DESKTOP_SHELL=tauri \
+BACKEND_PROXY="$BACKEND_PROXY" \
   npm --prefix "$FRONTEND_DIR" run dev -- --port "$FRONTEND_PORT" --strictPort >/dev/null 2>&1 &
 VITE_PID=$!
 
