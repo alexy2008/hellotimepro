@@ -1,0 +1,134 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 胶囊详情：左侧一扇「夜窗」（天幕 + 地平线 + 太阳，窗棂把它分成两扇）里是倒计时；
+     右侧是设置页风格的 SettingsCard 列表与收藏 / 导出。归零自动开启：日出 → 光芒扩散 → 推窗 → 晨光信笺。 -->
+<Page
+    x:Class="HelloTimePro.Views.DetailPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:HelloTimePro.Controls"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    Background="Transparent">
+
+    <Grid Padding="36,20,36,28" RowSpacing="12">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+        <BreadcrumbBar x:Name="Crumb" ItemClicked="OnCrumb" />
+        <ContentControl x:Name="StateHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" />
+
+        <Grid x:Name="Main" Grid.Row="1" ColumnSpacing="16" Visibility="Collapsed">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="340" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 夜窗 -->
+            <Grid x:Name="Stage" MinHeight="520" BorderThickness="1" CornerRadius="8"
+                  BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}" Tapped="OnStageTapped">
+                <c:SkyView x:Name="Sky" SunSize="72" GroundRatio="0.3" />
+                <Path x:Name="Rays" IsHitTestVisible="False" Opacity="0" VerticalAlignment="Bottom" HorizontalAlignment="Center" />
+                <Grid x:Name="Casements" IsHitTestVisible="False">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="CasementL" Margin="10,10,5,10" CornerRadius="6" BorderThickness="2" BorderBrush="#2EFFFFFF">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Offset="0" Color="#12FFFFFF" />
+                                <GradientStop Offset="0.4" Color="#00FFFFFF" />
+                                <GradientStop Offset="1" Color="#08FFFFFF" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                    <Border x:Name="CasementR" Grid.Column="1" Margin="5,10,10,10" CornerRadius="6" BorderThickness="2" BorderBrush="#2EFFFFFF">
+                        <Border.Background>
+                            <LinearGradientBrush StartPoint="0,0" EndPoint="1,1">
+                                <GradientStop Offset="0" Color="#12FFFFFF" />
+                                <GradientStop Offset="0.4" Color="#00FFFFFF" />
+                                <GradientStop Offset="1" Color="#08FFFFFF" />
+                            </LinearGradientBrush>
+                        </Border.Background>
+                    </Border>
+                </Grid>
+
+                <StackPanel x:Name="CdWrap" VerticalAlignment="Top" HorizontalAlignment="Center" Spacing="6" IsHitTestVisible="False">
+                    <TextBlock x:Name="CdTitle" Text="距离开启还有" HorizontalAlignment="Center" FontSize="13" Opacity="0.8" />
+                    <StackPanel x:Name="Digits" Orientation="Horizontal" Spacing="16" HorizontalAlignment="Center" />
+                    <TextBlock x:Name="CdCap" FontSize="13" HorizontalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" MaxWidth="520" Margin="0,8,0,0" Opacity="0.85" />
+                </StackPanel>
+
+                <ScrollViewer x:Name="LetterScroll" Visibility="Collapsed" VerticalScrollBarVisibility="Auto" Padding="0,24">
+                    <Grid x:Name="Letter" MaxWidth="580" Margin="28,0" VerticalAlignment="Center">
+                        <Border Style="{StaticResource LetterBorder}" />
+                        <Border Style="{StaticResource LetterTint}" />
+                        <StackPanel x:Name="LetterBody" Padding="36,30,36,24" />
+                    </Grid>
+                </ScrollViewer>
+                <TextBlock x:Name="Skip" Text="点击任意处跳过" FontSize="12" Opacity="0.7" Foreground="White"
+                           HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="14,12" Visibility="Collapsed" />
+            </Grid>
+
+            <!-- 右侧信息 -->
+            <ScrollViewer Grid.Column="1" VerticalScrollBarVisibility="Auto">
+                <StackPanel Spacing="4">
+                    <StackPanel x:Name="Badges" Orientation="Horizontal" Spacing="4" />
+                    <TextBlock x:Name="Title" FontFamily="{StaticResource DisplayFont}" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8,0,6" />
+                    <StackPanel Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+                        <c:AvatarView x:Name="WhoAvatar" Size="24" />
+                        <TextBlock VerticalAlignment="Center" Style="{StaticResource TextSecondary}">
+                            <Run Text="来自 " /><Run x:Name="WhoName" FontWeight="SemiBold" />
+                        </TextBlock>
+                    </StackPanel>
+                    <tk:SettingsCard Header="封存于" MinHeight="56">
+                        <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE787;" /></tk:SettingsCard.HeaderIcon>
+                        <TextBlock x:Name="Created" Style="{StaticResource TextSecondary}" FontSize="13" />
+                    </tk:SettingsCard>
+                    <tk:SettingsCard Header="开启时间" MinHeight="56">
+                        <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE823;" /></tk:SettingsCard.HeaderIcon>
+                        <TextBlock x:Name="Opens" Style="{StaticResource TextSecondary}" FontSize="13" />
+                    </tk:SettingsCard>
+                    <tk:SettingsCard Header="沉睡时长" MinHeight="56">
+                        <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE916;" /></tk:SettingsCard.HeaderIcon>
+                        <TextBlock x:Name="Slept" Style="{StaticResource TextSecondary}" FontSize="13" />
+                    </tk:SettingsCard>
+                    <tk:SettingsCard MinHeight="56">
+                        <tk:SettingsCard.HeaderIcon><FontIcon Glyph="&#xE8D7;" /></tk:SettingsCard.HeaderIcon>
+                        <tk:SettingsCard.Header>
+                            <StackPanel>
+                                <TextBlock Text="胶囊码" />
+                                <TextBlock x:Name="Code" FontFamily="{StaticResource MonoFont}" FontSize="18" FontWeight="SemiBold" CharacterSpacing="200" IsTextSelectionEnabled="True" />
+                            </StackPanel>
+                        </tk:SettingsCard.Header>
+                        <Button Content="复制" Click="OnCopy" />
+                    </tk:SettingsCard>
+                    <Grid ColumnSpacing="8" Margin="0,8,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="FavButton" HorizontalAlignment="Stretch" Padding="12,8" Click="OnFav">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <Grid>
+                                    <Canvas x:Name="Sparks" Width="0" Height="0" HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                    <FontIcon x:Name="FavIcon" Glyph="&#xEB51;" FontSize="16" />
+                                </Grid>
+                                <TextBlock x:Name="FavLabel" Text="收藏" />
+                                <TextBlock x:Name="FavCount" />
+                            </StackPanel>
+                        </Button>
+                        <Button Grid.Column="1" HorizontalAlignment="Stretch" Padding="12,8" Click="OnExport" ToolTipService.ToolTip="Ctrl+E">
+                            <StackPanel Orientation="Horizontal" Spacing="8">
+                                <FontIcon Glyph="&#xE72D;" FontSize="14" />
+                                <TextBlock Text="导出胶囊" />
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                    <TextBlock x:Name="PlazaNote" Style="{StaticResource Caption}" Margin="0,8,0,0"
+                               Text="这枚胶囊没有发布到广场，只有持有胶囊码的人能读到它。" Visibility="Collapsed" />
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+    </Grid>
+</Page>

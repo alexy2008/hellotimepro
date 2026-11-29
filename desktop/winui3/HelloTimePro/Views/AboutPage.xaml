@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 关于：与 react-ts 关于页、SwiftUI 版一致——标语、此刻运行的技术栈（前端是本实现，后端来自 /health）、
+     它能做什么、四条原则、源码与许可。「两套皮肤」一条改为「昼夜两色」。 -->
+<Page
+    x:Class="HelloTimePro.Views.AboutPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:HelloTimePro.Controls"
+    Background="Transparent">
+
+    <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Style="{StaticResource PagePanel}">
+            <Border Style="{StaticResource CardBorder}" Padding="24,22">
+                <Grid ColumnSpacing="22">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition Width="*" />
+                    </Grid.ColumnDefinitions>
+                    <c:SkyView Width="110" Height="110" CornerRadius="12" Progress="1" Dawn="1" SunSize="30" Mullion="True" />
+                    <StackPanel Grid.Column="1" Spacing="4" VerticalAlignment="Center">
+                        <TextBlock Text="ABOUT" Style="{StaticResource Eyebrow}" />
+                        <StackPanel Orientation="Horizontal" Spacing="10">
+                            <TextBlock Text="HelloTime Pro" FontFamily="{StaticResource DisplayFont}" FontSize="28" FontWeight="SemiBold" />
+                            <Border Style="{StaticResource BadgePlain}">
+                                <TextBlock Text="v2.0" Style="{StaticResource Mono}" FontSize="12" />
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="有些话，要等一等再说。" FontFamily="{StaticResource DisplayFont}" FontSize="18" FontWeight="Medium" />
+                        <TextBlock Style="{StaticResource Lede}" Text="一款时间胶囊应用：写下一段话，设定一个未来的时刻，封存之后谁也打不开，直到那一刻到来。你可以把它发布到广场，也可以只把胶囊码交给一个人。" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <StackPanel Margin="0,6,0,0" Spacing="2">
+                <TextBlock Text="此刻运行的技术栈" Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <TextBlock Style="{StaticResource Caption}" Text="侧栏底部和这里展示的内容，都来自后端的健康检查接口——换一个后端，它们会跟着变。" />
+                <StackPanel Orientation="Horizontal" Spacing="6" Margin="0,4,0,0">
+                    <Ellipse x:Name="HealthDot" Style="{StaticResource OnlineDot}" Width="7" Height="7" VerticalAlignment="Center" />
+                    <TextBlock x:Name="HealthText" Style="{StaticResource Caption}" />
+                    <TextBlock Text="GET /api/v1/health" Style="{StaticResource Mono}" FontSize="12" />
+                </StackPanel>
+            </StackPanel>
+            <Grid x:Name="Stacks" ColumnSpacing="14">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+            </Grid>
+
+            <TextBlock Text="它能做什么" Style="{StaticResource SubtitleTextBlockStyle}" Margin="0,12,0,0" />
+            <Grid x:Name="Features" ColumnSpacing="12" RowSpacing="12" />
+
+            <StackPanel Margin="0,12,0,0">
+                <TextBlock Text="四条原则" Style="{StaticResource SubtitleTextBlockStyle}" />
+                <TextBlock Text="这个仓库为什么长成现在的样子。" Style="{StaticResource Lede}" />
+            </StackPanel>
+            <Border Style="{StaticResource CardBorder}" Padding="18">
+                <Grid x:Name="Tenets" ColumnSpacing="16" />
+            </Border>
+
+            <TextBlock Style="{StaticResource Caption}" Margin="0,6,0,0"
+                       Text="源码：实现位于仓库的 desktop/winui3 与 backends/ 目录。MIT License，本项目用于教学与研究，不面向生产环境。" />
+        </StackPanel>
+    </ScrollViewer>
+</Page>

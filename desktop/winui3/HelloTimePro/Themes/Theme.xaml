@@ -1,0 +1,267 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- ============================================================
+     「破晓」的语义色与公共样式。
+     全应用只有两个语义色：夜（深蓝，封存中）与晨（暖金，已开启）；交互控件一律用系统强调色。
+     卡片、分层、文字层级都用 Fluent 自带的主题画刷（CardBackgroundFillColorDefaultBrush 等），
+     明暗切换由 ThemeDictionaries 自动跟随。
+     ============================================================ -->
+<ResourceDictionary
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+
+    <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Dark">
+            <SolidColorBrush x:Key="NightInkBrush" Color="#9CC8FF" />
+            <SolidColorBrush x:Key="WarmInkBrush" Color="#FFCF8A" />
+            <SolidColorBrush x:Key="NightSoftBrush" Color="#2E4C8CDC" />
+            <SolidColorBrush x:Key="WarmSoftBrush" Color="#2EF6B25E" />
+            <SolidColorBrush x:Key="HotInkBrush" Color="#FFA585" />
+            <SolidColorBrush x:Key="HotSoftBrush" Color="#29FF7850" />
+            <SolidColorBrush x:Key="HeartBrush" Color="#FF6B88" />
+            <SolidColorBrush x:Key="DangerInkBrush" Color="#FF99A4" />
+            <SolidColorBrush x:Key="OnlineBrush" Color="#6CCB5F" />
+            <SolidColorBrush x:Key="OfflineBrush" Color="#FF6B6B" />
+            <!-- 写信页的信笺：带淡蓝夜色的卡片（不是白纸） -->
+            <LinearGradientBrush x:Key="SheetBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Offset="0" Color="#2A3E6A9E" />
+                <GradientStop Offset="1" Color="#14223C64" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="SheetStrokeBrush" Color="#405F8FCC" />
+            <SolidColorBrush x:Key="SheetLineBrush" Color="#1F9CC8FF" />
+            <!-- 开启后的信：暖金色调（叠在 Acrylic 上） -->
+            <LinearGradientBrush x:Key="LetterTintBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#33FFD296" />
+                <GradientStop Offset="1" Color="#0DFFD296" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="LetterStrokeBrush" Color="#73F6B25E" />
+            <AcrylicBrush x:Key="LetterAcrylicBrush" TintColor="#2C2C30" TintOpacity="0.55" FallbackColor="#2C2A28" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="NightInkBrush" Color="#1D4F91" />
+            <SolidColorBrush x:Key="WarmInkBrush" Color="#9A4E05" />
+            <SolidColorBrush x:Key="NightSoftBrush" Color="#1A285AAA" />
+            <SolidColorBrush x:Key="WarmSoftBrush" Color="#26F6B25E" />
+            <SolidColorBrush x:Key="HotInkBrush" Color="#B3401A" />
+            <SolidColorBrush x:Key="HotSoftBrush" Color="#1FFF7850" />
+            <SolidColorBrush x:Key="HeartBrush" Color="#E0245E" />
+            <SolidColorBrush x:Key="DangerInkBrush" Color="#C42B1C" />
+            <SolidColorBrush x:Key="OnlineBrush" Color="#0F7B0F" />
+            <SolidColorBrush x:Key="OfflineBrush" Color="#C42B1C" />
+            <LinearGradientBrush x:Key="SheetBrush" StartPoint="0,0" EndPoint="1,1">
+                <GradientStop Offset="0" Color="#CCE9F1FC" />
+                <GradientStop Offset="1" Color="#B3DCE8F7" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="SheetStrokeBrush" Color="#4D5F8FCC" />
+            <SolidColorBrush x:Key="SheetLineBrush" Color="#241D4F91" />
+            <LinearGradientBrush x:Key="LetterTintBrush" StartPoint="0,0" EndPoint="0,1">
+                <GradientStop Offset="0" Color="#59FFD296" />
+                <GradientStop Offset="1" Color="#1AFFD296" />
+            </LinearGradientBrush>
+            <SolidColorBrush x:Key="LetterStrokeBrush" Color="#8CD9822B" />
+            <AcrylicBrush x:Key="LetterAcrylicBrush" TintColor="#FFF9F4" TintOpacity="0.6" FallbackColor="#FBF3EA" />
+        </ResourceDictionary>
+    </ResourceDictionary.ThemeDictionaries>
+
+    <!-- 导航选中项：不要左侧竖条指示器，只留底色 + 强调色图标 -->
+    <SolidColorBrush x:Key="NavigationViewSelectionIndicatorForeground" Color="Transparent" />
+
+    <FontFamily x:Key="DisplayFont">Segoe UI Variable Display</FontFamily>
+    <FontFamily x:Key="MonoFont">Cascadia Mono, Consolas</FontFamily>
+
+    <!-- 内容层里的卡片 -->
+    <Style x:Key="CardBorder" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+
+    <Style x:Key="PageTitle" TargetType="TextBlock" BasedOn="{StaticResource TitleTextBlockStyle}">
+        <Setter Property="FontFamily" Value="{StaticResource DisplayFont}" />
+    </Style>
+
+    <Style x:Key="Lede" TargetType="TextBlock" BasedOn="{StaticResource BodyTextBlockStyle}">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <Style x:Key="Caption" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+
+    <Style x:Key="Eyebrow" TargetType="TextBlock" BasedOn="{StaticResource CaptionTextBlockStyle}">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+        <Setter Property="CharacterSpacing" Value="80" />
+    </Style>
+
+    <!-- 代码里搭的元素也走这些样式：ThemeResource 写在样式里，切换明暗时会自动重新取色 -->
+    <Style x:Key="TextSecondary" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="TextTertiary" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+    </Style>
+    <Style x:Key="TextNight" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource NightInkBrush}" />
+    </Style>
+    <Style x:Key="TextWarm" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource WarmInkBrush}" />
+    </Style>
+    <Style x:Key="TextDanger" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource DangerInkBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="TextOnline" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource OnlineBrush}" />
+        <Setter Property="TextWrapping" Value="Wrap" />
+    </Style>
+    <Style x:Key="FieldLabel" TargetType="TextBlock" BasedOn="{StaticResource BodyStrongTextBlockStyle}">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+    <Style x:Key="Mono" TargetType="TextBlock">
+        <Setter Property="FontFamily" Value="{StaticResource MonoFont}" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+    </Style>
+
+    <!-- 徽章：封存中（夜）/ 已开启（晨）/ 热度 / 普通 / 我 -->
+    <Style x:Key="BadgePlain" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+        <Setter Property="CornerRadius" Value="10" />
+        <Setter Property="Padding" Value="8,1,8,2" />
+        <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style x:Key="BadgeNight" TargetType="Border" BasedOn="{StaticResource BadgePlain}">
+        <Setter Property="Background" Value="{ThemeResource NightSoftBrush}" />
+    </Style>
+    <Style x:Key="BadgeDawn" TargetType="Border" BasedOn="{StaticResource BadgePlain}">
+        <Setter Property="Background" Value="{ThemeResource WarmSoftBrush}" />
+    </Style>
+    <Style x:Key="BadgeHot" TargetType="Border" BasedOn="{StaticResource BadgePlain}">
+        <Setter Property="Background" Value="{ThemeResource HotSoftBrush}" />
+    </Style>
+    <Style x:Key="BadgeMine" TargetType="Border" BasedOn="{StaticResource BadgePlain}">
+        <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+        <Setter Property="CornerRadius" Value="3" />
+        <Setter Property="Padding" Value="5,0,5,1" />
+    </Style>
+    <Style x:Key="BadgePlainText" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="12" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}" />
+    </Style>
+    <Style x:Key="BadgeNightText" TargetType="TextBlock" BasedOn="{StaticResource BadgePlainText}">
+        <Setter Property="Foreground" Value="{ThemeResource NightInkBrush}" />
+    </Style>
+    <Style x:Key="BadgeDawnText" TargetType="TextBlock" BasedOn="{StaticResource BadgePlainText}">
+        <Setter Property="Foreground" Value="{ThemeResource WarmInkBrush}" />
+    </Style>
+    <Style x:Key="BadgeHotText" TargetType="TextBlock" BasedOn="{StaticResource BadgePlainText}">
+        <Setter Property="Foreground" Value="{ThemeResource HotInkBrush}" />
+    </Style>
+    <Style x:Key="BadgeMineText" TargetType="TextBlock" BasedOn="{StaticResource BadgePlainText}">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="SubtleBox" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style x:Key="SheetBorder" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SheetBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SheetStrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style x:Key="SheetLine" TargetType="Rectangle">
+        <Setter Property="Fill" Value="{ThemeResource SheetLineBrush}" />
+        <Setter Property="Height" Value="1" />
+    </Style>
+    <Style x:Key="LetterBorder" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource LetterAcrylicBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource LetterStrokeBrush}" />
+        <Setter Property="BorderThickness" Value="1" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style x:Key="LetterTint" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource LetterTintBrush}" />
+        <Setter Property="CornerRadius" Value="8" />
+    </Style>
+    <Style x:Key="DividerLine" TargetType="Rectangle">
+        <Setter Property="Fill" Value="{ThemeResource DividerStrokeColorDefaultBrush}" />
+        <Setter Property="Height" Value="1" />
+    </Style>
+    <Style x:Key="OnlineDot" TargetType="Ellipse">
+        <Setter Property="Fill" Value="{ThemeResource OnlineBrush}" />
+        <Setter Property="Width" Value="8" />
+        <Setter Property="Height" Value="8" />
+    </Style>
+    <Style x:Key="OfflineDot" TargetType="Ellipse" BasedOn="{StaticResource OnlineDot}">
+        <Setter Property="Fill" Value="{ThemeResource OfflineBrush}" />
+    </Style>
+    <Style x:Key="HeartIcon" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource HeartBrush}" />
+    </Style>
+    <Style x:Key="AccentIcon" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource AccentTextFillColorPrimaryBrush}" />
+    </Style>
+    <Style x:Key="NightIcon" TargetType="FontIcon">
+        <Setter Property="Foreground" Value="{ThemeResource NightInkBrush}" />
+    </Style>
+
+    <!-- 8 位码的格子：普通 / 当前位置 / 出错 / 找到后合拢 -->
+    <Style x:Key="CodeCell" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource ControlFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+    </Style>
+    <Style x:Key="CodeCellCurrent" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource ControlFillColorInputActiveBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+    </Style>
+    <Style x:Key="CodeCellError" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource SystemFillColorCriticalBackgroundBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource SystemFillColorCriticalBrush}" />
+    </Style>
+    <Style x:Key="CodeCellOk" TargetType="Border">
+        <Setter Property="Background" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+        <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+    </Style>
+    <Style x:Key="CodeChar" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+    <Style x:Key="CodeCharOk" TargetType="TextBlock">
+        <Setter Property="Foreground" Value="{ThemeResource TextOnAccentFillColorPrimaryBrush}" />
+    </Style>
+    <Style x:Key="AccentStroke" TargetType="Border">
+        <Setter Property="BorderBrush" Value="{ThemeResource AccentFillColorDefaultBrush}" />
+        <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}" />
+    </Style>
+    <Style x:Key="NoStroke" TargetType="Border">
+        <Setter Property="BorderBrush" Value="Transparent" />
+        <Setter Property="Background" Value="Transparent" />
+    </Style>
+
+    <!-- 地平线拨盘 -->
+    <Style x:Key="DialTrack" TargetType="Path">
+        <Setter Property="Stroke" Value="{ThemeResource ControlStrokeColorDefaultBrush}" />
+    </Style>
+    <Style x:Key="DialTick" TargetType="Line">
+        <Setter Property="Stroke" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+    </Style>
+    <Style x:Key="DialLabel" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorTertiaryBrush}" />
+    </Style>
+    <Style x:Key="DialLabelOn" TargetType="TextBlock">
+        <Setter Property="FontSize" Value="11" />
+        <Setter Property="FontWeight" Value="SemiBold" />
+        <Setter Property="Foreground" Value="{ThemeResource TextFillColorPrimaryBrush}" />
+    </Style>
+
+    <Style x:Key="PagePanel" TargetType="StackPanel">
+        <Setter Property="Padding" Value="36,28,36,36" />
+        <Setter Property="Spacing" Value="14" />
+        <Setter Property="MaxWidth" Value="1240" />
+    </Style>
+</ResourceDictionary>

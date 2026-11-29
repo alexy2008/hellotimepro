@@ -31,14 +31,23 @@ source ./remote.env
 WINUI_API_BASE="${WINUI_API_BASE:-http://127.0.0.1:9080}"
 
 TASK="HelloTimeProRun"
-EXE="${WINUI_REMOTE_DIR}\\bin\\x64\\Debug\\net8.0-windows10.0.26100.0\\win-x64\\HelloTimePro.exe"
+EXE="${WINUI_REMOTE_DIR}\\HelloTimePro\\bin\\x64\\Debug\\net8.0-windows10.0.26100.0\\win-x64\\HelloTimePro.exe"
 REMOTE="${WINUI_SSH_USER}@${WINUI_SSH_HOST}"
 
 # PowerShell 脚本 → base64(UTF-16LE)，供 powershell -EncodedCommand（绕开多层引号）。
 enc_ps() { printf '%s' "$1" | iconv -t UTF-16LE | base64 | tr -d '\n'; }
 
+SNAP_VARS=(HT_SNAPSHOT_DIR HT_SNAPSHOT_EMAIL HT_SNAPSHOT_PASSWORD HT_SNAPSHOT_APPEARANCE HT_SNAPSHOT_KEEP HT_SNAPSHOT_WRITE HT_MOTION)
+# 远程桌面会话默认关掉 Windows 的「动画效果」，app 会因此走「减少动态效果」：开发运行默认 HT_MOTION=full 以便在 RDP 里看动效；
+# HT_MOTION=system 跟随系统，reduced 强制减少
+HT_MOTION="${HT_MOTION:-full}"
+REMOTE_SHOTS='$env:LOCALAPPDATA\HelloTime Pro\shots'
+
 cleanup() {
-  local ps="\$ErrorActionPreference='SilentlyContinue'; taskkill /f /im HelloTimePro.exe | Out-Null; schtasks /delete /tn ${TASK} /f | Out-Null"
+  # 截图巡检用过的 User 级环境变量（含演示密码）一并清掉
+  local unset_ps=""
+  for v in "${SNAP_VARS[@]}"; do unset_ps+="[Environment]::SetEnvironmentVariable('$v',\$null,'User'); "; done
+  local ps="\$ErrorActionPreference='SilentlyContinue'; taskkill /f /im HelloTimePro.exe | Out-Null; schtasks /delete /tn ${TASK} /f | Out-Null; ${unset_ps}"
   ssh -p "$WINUI_SSH_PORT" "$REMOTE" "powershell -NoProfile -EncodedCommand $(enc_ps "$ps")" >/dev/null 2>&1 || true
   echo "已清理远端 app 与计划任务。"
 }
@@ -51,12 +60,24 @@ trap cleanup EXIT INT TERM
 #    - 反向隧道在 ssh 连接建立时即生效（先于远端命令）→ app 首个请求就能回程
 #    - HELLO_API_BASE 写 User 级环境变量（计划任务以该用户身份运行时读取；默认值本就等于隧道端点）
 #    - while 无限 Start-Sleep 把 ssh 会话（连同隧道）hold 住，直到本脚本被杀
+# 截图巡检（HT_SNAPSHOT_DIR=本机目录）：远端存到 %LOCALAPPDATA%\HelloTime Pro\shots，app 走完自己退出，再拉回本机
+snap_ps=""
+hold_ps="while(\$true){ Start-Sleep -Seconds 3600 }"
+if [[ -n "${HT_SNAPSHOT_DIR:-}" ]]; then
+  snap_ps="Remove-Item -Recurse -Force \"${REMOTE_SHOTS}\"; [Environment]::SetEnvironmentVariable('HT_SNAPSHOT_DIR',\"${REMOTE_SHOTS}\",'User'); "
+  for v in HT_SNAPSHOT_EMAIL HT_SNAPSHOT_PASSWORD HT_SNAPSHOT_APPEARANCE HT_SNAPSHOT_KEEP HT_SNAPSHOT_WRITE; do
+    [[ -n "${!v:-}" ]] && snap_ps+="[Environment]::SetEnvironmentVariable('$v','${!v}','User'); "
+  done
+  hold_ps="Start-Sleep -Seconds 5; while(Get-Process HelloTimePro -ErrorAction SilentlyContinue){ Start-Sleep -Seconds 2 }; Write-Output 'TOUR_DONE'"
+fi
 launch_ps="\$ErrorActionPreference='SilentlyContinue'
 [Environment]::SetEnvironmentVariable('HELLO_API_BASE','${WINUI_API_BASE}','User')
+[Environment]::SetEnvironmentVariable('HT_MOTION','${HT_MOTION}','User')
+${snap_ps}
 schtasks /create /tn ${TASK} /tr '${EXE}' /sc once /st 23:59 /f /it /rl LIMITED | Out-Null
 schtasks /run /tn ${TASK} | Out-Null
 Write-Output 'APP_LAUNCHED（远端交互桌面已拉起 HelloTimePro 窗口）'
-while(\$true){ Start-Sleep -Seconds 3600 }"
+${hold_ps}"
 
 echo "启动远端 app + 反向隧道（${REMOTE} :9080 ⇄ Mac :9080）…"
 ssh -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
@@ -64,3 +85,14 @@ ssh -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax
     "powershell -NoProfile -EncodedCommand $(enc_ps "$launch_ps")" &
 SSH_PID=$!
 wait "$SSH_PID"
+
+if [[ -n "${HT_SNAPSHOT_DIR:-}" ]]; then
+  mkdir -p "$HT_SNAPSHOT_DIR"
+  rm -f "$HT_SNAPSHOT_DIR"/*.png "$HT_SNAPSHOT_DIR"/tour.log
+  # 远端打包成 zip 再整体拉回（scp 对含空格的 Windows 路径不友好）
+  pack_ps="Compress-Archive -Force -Path \"${REMOTE_SHOTS}\\*\" -DestinationPath \"\$env:TEMP\\ht-shots.zip\""
+  ssh -o LogLevel=ERROR -p "$WINUI_SSH_PORT" "$REMOTE" "powershell -NoProfile -EncodedCommand $(enc_ps "$pack_ps")" >/dev/null 2>&1 || true
+  scp -q -P "$WINUI_SSH_PORT" "$REMOTE:AppData/Local/Temp/ht-shots.zip" "$HT_SNAPSHOT_DIR/ht-shots.zip" \
+    && (cd "$HT_SNAPSHOT_DIR" && unzip -oq ht-shots.zip && rm -f ht-shots.zip) \
+    && echo "截图已拉回：$HT_SNAPSHOT_DIR"
+fi

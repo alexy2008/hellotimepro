@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 我创建的 / 我收藏的：共用页头 + ListView（右键 MenuFlyout、Delete 键删除 / 取消收藏），删除用 ContentDialog 确认。 -->
+<Page
+    x:Class="HelloTimePro.Views.MyListPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:HelloTimePro.Controls"
+    Background="Transparent">
+
+    <Grid Padding="36,28,36,28" RowSpacing="14">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="PageTitleText" Style="{StaticResource PageTitle}" />
+        <c:MeHeader Grid.Row="1" />
+        <Grid Grid.Row="2">
+            <ContentControl x:Name="StateHost" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Center" />
+            <Border x:Name="ListCard" Style="{StaticResource CardBorder}" Padding="4" Visibility="Collapsed">
+                <ListView x:Name="List" SelectionMode="Single" IsItemClickEnabled="True" ItemClick="OnItemClick"
+                          KeyDown="OnListKey" />
+            </Border>
+        </Grid>
+        <TextBlock x:Name="Note" Grid.Row="3" Style="{StaticResource Caption}"
+                   Text="胶囊的内容与开启时间封存后不可修改；你可以随时删除自己写的胶囊，无论它是否已经开启。点胶囊码可以复制。" />
+    </Grid>
+</Page>

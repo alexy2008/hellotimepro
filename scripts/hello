@@ -104,8 +104,11 @@ DESKTOP = {
 # 桌面原生（M6 第二组，docs/06-desktop-native.md）：直接做时间胶囊应用，后端零改动。
 # port=None，以 ./run 进程存活判就绪：
 #   swiftui（macOS 26+，SwiftUI + Liquid Glass）：./run 编译后前台执行 .app 内的可执行文件，URLSession 直连 :9080。
+#   winui3（Windows 11，WinUI 3 + C#）：远程构建——./run 经 SSH 让远端 Windows 编译并在交互桌面拉起 exe，
+#     反向隧道把远端 127.0.0.1:9080 接回本机反代；前台 hold 住 ssh，stop 时 trap 清理远端进程。
 NATIVE = {
     "swiftui":      {"dir": "desktop/swiftui",      "port": None, "runtime": "xcode"},
+    "winui3":       {"dir": "desktop/winui3",       "port": None, "runtime": "dotnet"},
 }
 
 # 移动客户端：纯 API 消费者，复用后端契约。

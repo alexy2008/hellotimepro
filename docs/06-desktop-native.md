@@ -122,6 +122,41 @@
 
 「减少动态效果」打开时，所有招牌时刻都退为淡入淡出，信息不丢。
 
+### 5.3 WinUI 3 视觉方案「破晓」（第一稿已确认并实现，2026-11-29）
+
+已落地为 `desktop/winui3`（功能、验证记录见该目录 README，实现细节见 TECHNICAL_GUIDE）；实现时与下表不同的几处已在表中注明。
+
+可交互原型：`desktop/winui3/prototype/index.html`。预览方式同上（`prototype-v2-merged`，打开 `/desktop/winui3/prototype/`）。原型模拟了 Win11 窗口（自绘标题栏 + 系统三键）和任务栏：右键应用图标出跳转列表，右下角通知区域图标出托盘浮层。每屏下方写明 WinUI 3 的真实做法。顶部按钮可切换登录态、后端在线 / 离线、明暗、减少动态效果。
+
+**功能与文案同 SwiftUI 版（§5.2），风格不复刻。**
+
+**核心意象**：封存的胶囊是夜色里的一扇窗，太阳藏在地平线下。时间走过越多，地平线越亮、太阳越高。时间到了，日出、推窗，读到那封晨光里的信。
+
+全应用只有两个语义色：
+- **夜**（深蓝）表示封存中；
+- **晨**（暖金）表示已开启。
+
+按钮、开关、选中态等交互控件一律用系统强调色，这是 Win11 应用的惯例。信笺同样不用实色纸：写信页是带淡蓝夜色的卡片，开启后的信是暖金 Acrylic。
+
+| 画面 | Win11 做法 |
+|---|---|
+| 窗口 / 导航 | 窗口底 Mica，浮层 / 菜单 / 对话框 Acrylic，内容区是 Win11 设置页那种圆角浅层。自绘标题栏（`ExtendsContentIntoTitleBar`）保留系统三键与贴靠布局。`NavigationView` 左侧模式，汉堡按钮收成 48px 图标窄栏，悬停出 ToolTip、不拦点击；去掉默认竖条指示器。窄窗口时 `AdaptiveTrigger` 改排布、减列。 |
+| 首页 | 左侧标语、写一枚 / 逛广场、快速输码、此刻时钟；右侧一扇夜窗，底部 Acrylic 条是「广场上最受期待的一枚」。下方四格概览与「广场上的新胶囊」。 |
+| 胶囊广场 | 搜索 `AutoSuggestBox`、筛选 `SelectorBar`（带计数）、排序 `ComboBox`，都在工作区头部。卡片顶部一条小天幕：未开启是夜空 + 地平线下的太阳（高度 = 封存进度），3 小时内到期开始泛白、倒计时变暖；已开启是日出后的晨光。悬停时一团径向高光跟随光标（原拟 Composition `PointLight`）。自写的自适应网格面板 + Composition 进场错开动画。 |
+| 胶囊详情 | 顶部 `BreadcrumbBar`。左侧夜窗（十字窗棂分两扇）里是倒计时，数字上下滑入；最后 1 小时天幕转黎明。右侧 `SettingsCard` 列表：封存于、开启时间、沉睡时长、胶囊码（复制），下面是收藏与导出。 |
+| 开启 | 约 3 秒，可点击跳过：太阳越过地平线 → 光芒旋转扩散（楔形光芒 + Composition 旋转淡入，未用 `SpotLight`）→ 两扇窗以 Y 轴向外推开（透视 3D）→ 晨光信笺浮出，正文逐行显现。 |
+| 开启胶囊 | 8 个 Fluent 输入格（底边强调线），整码粘贴填满；找到后合拢成一条再进详情（实现为格子合拢 + 详情页 `DrillIn` 过渡，未用 `ConnectedAnimation`）；输错 `InfoBar` + 抖动。登录后列出「我封存过的胶囊」。 |
+| 写一枚 | 开启时间用自绘**地平线拨盘**：太阳沿半圆弧从左地平线（1 分钟后）经天顶滑到右地平线（10 年后），对数刻度，弧线从黄昏渐变到深夜。整刻度磁吸并有 `ElementSoundPlayer` 轻响，支持方向键 / 滚轮；快捷项同 Web，另有日历浮层与时分微调。`ToggleSwitch` 控制是否发布到广场。 |
+| 封存 | 约 3 秒：信笺落进窗里 → 两扇窗合上 → 太阳落下、天幕入夜 → 锁扣上 → 回执 `ContentDialog`。 |
+| 导出胶囊 | `ContentDialog`：胶囊码预填并注明来源，格式用单选按钮（JSON / Markdown / 卡片图 PNG），`FileSavePicker` 保存；入口为详情页、`Ctrl+E`、跳转列表、托盘。 |
+| 任务栏 / 托盘 | 跳转列表（`JumpList`）：写一枚、开启胶囊、导出胶囊。通知区域图标（H.NotifyIcon.WinUI）：连接状态、即将开启的胶囊（倒计时）、快捷入口。快捷键 `Ctrl+N` / `Ctrl+O` / `Ctrl+E`（`KeyboardAccelerator`）。不发系统通知。 |
+| 我创建的 / 我收藏的 | 页头 `PersonPicture` + 三项统计；`ListView`，右键 `MenuFlyout`、`Delete` 键删除，`ContentDialog` 确认，行折叠退场，从实际条数续页。 |
+| 账号设置 | Win11 设置页风格的 `SettingsCard` / `SettingsExpander`：邮箱只读、昵称、头像十选一、修改密码；「本机」开关：在通知区域显示图标。 |
+| 登录 / 注册 / 关于 | 登录、注册是 `ContentDialog`，令牌存 `PasswordVault`。关于页内容同 SwiftUI 版（技术栈小标题、正文不截断）。 |
+| 收藏 | 心形 Composition 缩放（先缩后弹）+ 一圈小点散开（`AnimatedIcon` 只有系统自带动画源，没有心形）；未登录弹「登录后才能收藏」。 |
+
+字体用 Segoe UI Variable（数字用 Display 字重）。「减少动态效果」打开时同样退为淡入淡出。
+
 ## 6. Flutter：桌面三端一致
 
 - **只做桌面三端**：macOS、Windows、Linux。手机端暂不纳入（手机端以后可能采用和 Web 一样的双皮肤，另行讨论）。
@@ -151,14 +186,14 @@
 2. ✅ **SwiftUI**：原生组的参考实现（2026-11-29 落地，`desktop/swiftui`，`hello start swiftui`，hello-ui 的「桌面原生」分组；功能 F1–F14、验证记录与签名注意事项见该目录 README）。
 3. **Flutter**：新建桌面工程，macOS 先行，Windows / Linux 在远端主机补验。
 4. **Qt / PySide**：mac 上开发，WSL2 验证 Linux。
-5. **WinUI 3**：远端 Windows 主机构建，最后做。
+5. ✅ **WinUI 3**：2026-11-29 提前完成（`desktop/winui3`，`hello start winui3`，远端 Windows 主机构建、远程桌面目视；功能 F1–F14，逻辑层 18 项单测在本机跑，截图巡检含写路径自测，见该目录 README）。
 
 ## 10. 已定事项与待定
 
 已定（2026-11-29）：
 - Qt 以 Linux 为主，mac / Windows 也能运行；Linux 效果在 Windows 主机的 WSL2 里验证。
 - Flutter 只做桌面三端，单独建工程；手机端（含是否采用双皮肤）以后再议。
-- WinUI 3 的远端 Windows 主机仍可用，目前未开机；需要时再开。
+- WinUI 3 的远端 Windows 主机仍可用（2026-11-29 已开机，`ssh` 可连，.NET 8.0.400 SDK）；用户可用远程桌面目视 Windows 端效果。
 
 - WSL2 跑 Qt：已验证可行（§5.1），软件渲染约 40 fps，桌面服务需降级。
 

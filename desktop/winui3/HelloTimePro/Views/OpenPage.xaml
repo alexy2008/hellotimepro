@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 开启胶囊：8 位码输入（找到后格子合拢成一条再进详情）、InfoBar 报错；登录后列出「我封存过的胶囊」。 -->
+<Page
+    x:Class="HelloTimePro.Views.OpenPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:HelloTimePro.Controls"
+    Background="Transparent">
+
+    <ScrollViewer HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel Spacing="16" HorizontalAlignment="Center" Padding="36,48,36,36" MaxWidth="660">
+            <c:SkyView Width="88" Height="88" CornerRadius="16" Progress="0.55" SunSize="22" Mullion="True" HorizontalAlignment="Center" />
+            <TextBlock Text="开启胶囊" Style="{StaticResource PageTitle}" HorizontalAlignment="Center" />
+            <TextBlock Style="{StaticResource Lede}" TextAlignment="Center" MaxWidth="460" HorizontalAlignment="Center"
+                       Text="输入 8 位胶囊码。到了开启时间，就能读到里面的话；还没到，就陪它一起倒数。" />
+            <ContentControl x:Name="CodeHost" HorizontalAlignment="Center" Margin="0,8,0,0" />
+            <TextBlock x:Name="Status" HorizontalAlignment="Center" MinHeight="20" />
+            <InfoBar x:Name="Bar" Severity="Error" IsClosable="False" IsOpen="False" />
+            <Button x:Name="GoButton" Content="开启" Style="{StaticResource AccentButtonStyle}" HorizontalAlignment="Center" Padding="28,8" Click="OnGo" />
+
+            <StackPanel x:Name="Mine" Spacing="4" Margin="0,24,0,0" Visibility="Collapsed">
+                <TextBlock Text="我封存过的胶囊" Style="{StaticResource FieldLabel}" Margin="0,0,0,4" />
+                <StackPanel x:Name="MineList" Spacing="4" />
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

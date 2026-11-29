@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ============================================================
+       逻辑层：模型、API 客户端（刷新单飞）、状态、导出格式。
+       纯 net8.0，不依赖 WinUI——在 Mac 上也能编译和跑单测（./test），
+       对照 desktop/swiftui 的 HelloTimeKit。
+       ============================================================ -->
+
+  <PropertyGroup>
+    <TargetFramework>net8.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <RootNamespace>HelloTime.Core</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- [ObservableProperty] 源生成器：状态类自动实现 INotifyPropertyChanged，WinUI 用 x:Bind 绑定 -->
+    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.3.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="HelloTime.Core.Tests" />
+  </ItemGroup>
+
+</Project>

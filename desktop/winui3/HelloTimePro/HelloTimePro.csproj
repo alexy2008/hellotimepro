@@ -1,0 +1,57 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- ============================================================
+       HelloTime Pro · WinUI 3 原生桌面端「破晓」（docs/06-desktop-native.md §5.3）
+       WinUI 3 (Windows App SDK) + C# 12 / .NET 8；逻辑层在 ../HelloTime.Core（纯 net8.0，可在 Mac 上单测）。
+
+       非打包（unpackaged）：WindowsPackageType=None → 产物是普通 .exe，免 MSIX。
+       版本显式钉死（教学仓库要可复现）：
+         WindowsAppSDK 2.2.0 要求 Microsoft.Windows.SDK.NET.Ref ≥ 10.0.26100.38，
+         而 .NET 8.0.400 默认给 .34 → 必须 pin WindowsSdkPackageVersion。
+       DISABLE_XAML_GENERATED_MAIN：自己写 Program.Main，先做单实例重定向（跳转列表再次启动 exe 时
+       把参数转给已在运行的窗口）。
+       ============================================================ -->
+
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
+    <RootNamespace>HelloTimePro</RootNamespace>
+    <AssemblyName>HelloTimePro</AssemblyName>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <ApplicationIcon>Assets\AppIcon.ico</ApplicationIcon>
+    <Platforms>x64;ARM64</Platforms>
+    <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
+    <UseWinUI>true</UseWinUI>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <DefineConstants>$(DefineConstants);DISABLE_XAML_GENERATED_MAIN</DefineConstants>
+
+    <WindowsPackageType>None</WindowsPackageType>
+    <!-- 运行时自包含：非打包 exe 不依赖机器上「已安装的运行时组件集」（需配 RID 构建） -->
+    <WindowsAppSDKSelfContained>true</WindowsAppSDKSelfContained>
+    <WindowsSdkPackageVersion>10.0.26100.57</WindowsSdkPackageVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.WindowsAppSDK" Version="2.2.0" />
+    <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.28000.2270" />
+    <!-- Win11 设置页风格的 SettingsCard / SettingsExpander -->
+    <PackageReference Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
+    <!-- 通知区域图标（托盘）。2.4 起只支持 net10，钉在 2.3.2 -->
+    <PackageReference Include="H.NotifyIcon.WinUI" Version="2.3.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\HelloTime.Core\HelloTime.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Manifest Include="$(ApplicationManifest)" />
+    <!-- 头像与图标由 ./build 从 spec/ 同步进 Assets（已 gitignore），原样拷到输出目录 -->
+    <Content Include="Assets\**" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 逻辑层单元测试（HelloTime.Core.Tests，xUnit）：API 客户端（信封、401 刷新单飞与重放、登录失效）、
+# 「我的」列表续页、导出格式、时间说法、快捷项边界。用 HttpMessageHandler 桩，不需要后端；
+# 逻辑层是纯 net8.0，直接在本机（Mac / Linux / Windows 均可）跑，不需要远端 Windows。
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE"
+
+if ! command -v dotnet >/dev/null 2>&1; then
+  echo "缺少 .NET 8 SDK（dotnet）。" >&2
+  exit 1
+fi
+dotnet test HelloTime.Core.Tests -nologo -v:q
+echo "✅ 单元测试通过"

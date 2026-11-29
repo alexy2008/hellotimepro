@@ -785,7 +785,8 @@
 - **Qt**：以 Linux 为主，mac / Windows 也能运行；Linux 效果在 Windows 主机的 WSL2 里验证（2026-11-29 试跑可行，软件渲染约 40 fps）。
 - **保留下来的成果**：`verify-hello-manager.sh` 回归测试与 `hello` 的 `HELLO_ROOT` / 端口环境变量覆盖；Flutter 移动端工程迁到 `mobile/flutter/app`；`desktop/` 下旧的原生复刻目录已清理（WinUI 远程构建脚本保留在 `desktop/winui3`）。
 - **顺序**：SwiftUI → Flutter → Qt → WinUI 3，每端先出视觉方案确认。
-- **SwiftUI 已落地**（2026-11-29，`desktop/swiftui`）：视觉方案「霜与光」三稿确认后实现，功能 F1–F14，hello 名 `swiftui`，在 hello-ui 新增的「桌面原生」分组里；逻辑层 15 项单测，截图巡检与写路径自测见该目录 README。下一步 Flutter。
+- **SwiftUI 已落地**（2026-11-29，`desktop/swiftui`）：视觉方案「霜与光」三稿确认后实现，功能 F1–F14，hello 名 `swiftui`，在 hello-ui 新增的「桌面原生」分组里；逻辑层 15 项单测，截图巡检与写路径自测见该目录 README。
+- **WinUI 3 已落地**（2026-11-29，提前于 Flutter / Qt，`desktop/winui3`）：视觉方案「破晓」（夜窗、日出推窗、地平线拨盘）一稿确认后实现，功能 F1–F14，hello 名 `winui3`；逻辑层纯 net8.0（18 项单测本机跑），应用经 SSH 在远端 Windows 编译运行，截图巡检与写路径自测见该目录 README。下一步 Flutter。
 
 ## 4. 并行策略
 
