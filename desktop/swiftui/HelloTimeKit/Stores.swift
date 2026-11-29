@@ -17,7 +17,7 @@ import Observation
 public final class Session {
     public private(set) var user: User?
     public let api: APIClient
-    /// 用户换了（登录 / 登出 / 失效）：(旧, 新)。通知登记、草稿清空等挂在这里
+    /// 用户换了（登录 / 登出 / 失效）：(旧, 新)。草稿清空等挂在这里
     @ObservationIgnored public var onUserChange: [(User?, User?) -> Void] = []
 
     public init(api: APIClient, store: TokenStore) {

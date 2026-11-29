@@ -5,7 +5,7 @@
 
 - **后端零改动**：只调 2.0 业务接口，URLSession 直连 `:9080`，`hello switch` 换后端照样能用。
 - **功能对齐** `frontends/react-ts`，以及 Web 壳的导出契约 `spec/desktop/shell.md`。
-- **体现原生能力**：Liquid Glass 材质、Metal 霜着色器、菜单与快捷键、菜单栏托盘、系统通知、钥匙串、原生保存框导出。
+- **体现原生能力**：Liquid Glass 材质、Metal 霜着色器、菜单与快捷键、菜单栏托盘、钥匙串、原生保存框导出。（系统通知已于 2026-11-29 裁掉）
 
 ## 环境
 
@@ -27,20 +27,13 @@
 
 `hello` 里登记为 `swiftui`（kind 为 `native`，hello-ui 里单独一个「桌面原生」分组），没有端口，按 `./run` 进程是否存活判断就绪。
 
-### 签名与系统通知
+### 签名与登录凭据
 
-默认用 ad-hoc 签名，可以直接运行。但有两处限制：
-
-- 系统通知：macOS 不允许 ad-hoc 签名的应用发通知。账号设置的「本机」一栏会提示权限未开启。
-- 登录凭据：ad-hoc 构建每次编译签名都会变，钥匙串会反复弹授权框。所以开发构建把登录凭据存在 `~/Library/Application Support/HelloTime Pro/auth.json`（权限 0600）。
-
-要体验通知和钥匙串，就用自己的开发证书构建。证书只从环境变量传入，不写进仓库：
+默认用 ad-hoc 签名，可以直接运行。ad-hoc 构建每次编译签名都会变，钥匙串会反复弹授权框，所以开发构建把登录凭据存在 `~/Library/Application Support/HelloTime Pro/auth.json`（权限 0600）。用自己的开发证书构建时存钥匙串。证书只从环境变量传入，不写进仓库：
 
 ```bash
 HT_SIGN_IDENTITY="Apple Development" HT_TEAM_ID=<你的 Team ID> ./run
 ```
-
-第一次登记通知时，系统会请求权限；也可以在「系统设置 › 通知 › HelloTime Pro」里打开。
 
 ## 功能清单（对齐 F1–F14）
 
@@ -60,7 +53,7 @@ HT_SIGN_IDENTITY="Apple Development" HT_TEAM_ID=<你的 Team ID> ./run
 | F12 | 关于（前端技术栈 + 来自 `/health` 的后端技术栈）；侧栏底部的连接标记；明暗切换 | ✅ |
 | — | 侧栏可收起成图标窄条（悬停浮出名称），不会完全隐藏 | ✅ |
 | F13 | 导出胶囊：JSON / Markdown / 卡片图 PNG，入口有详情页按钮、⌘E、托盘 | ✅ |
-| F14 | 「胶囊」菜单与快捷键、菜单栏托盘、到期系统通知、本机开关 | ✅（通知需要正式签名，见上） |
+| F14 | 「胶囊」菜单与快捷键、菜单栏托盘、本机开关 | ✅ |
 
 ## 验证记录（2026-11-29）
 
@@ -72,6 +65,6 @@ HT_SIGN_IDENTITY="Apple Development" HT_TEAM_ID=<你的 Team ID> ./run
   - 收藏、取消收藏；
   - 三种格式导出；
   - 删除。
-- 未验证：系统通知需要正式签名的构建，由开发者本机确认；托盘的弹出窗口只在点菜单栏图标时出现，截图巡检拍不到。
+- 未验证：托盘的弹出窗口只在点菜单栏图标时出现，截图巡检拍不到。
 
 技术细节见 [TECHNICAL_GUIDE.md](TECHNICAL_GUIDE.md)。

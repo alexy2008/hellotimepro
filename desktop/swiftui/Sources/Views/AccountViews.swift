@@ -248,15 +248,6 @@ struct AccountSettingsView: View {
         return VStack(alignment: .leading, spacing: 12) {
             Text("THIS MAC").font(.system(size: 11, weight: .semibold)).tracking(2).foregroundStyle(.tertiary)
             Text("本机").font(.headline)
-            Toggle(isOn: $model.notifyEnabled) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("胶囊开启时通知我")
-                    Text("我创建的和我收藏的胶囊到点时发系统通知；点通知直接打开并播放开启。").font(.caption).foregroundStyle(.tertiary)
-                }
-            }
-            if model.notifier.authorized == false, model.notifyEnabled {
-                Text("系统通知权限未开启：请到「系统设置 › 通知 › HelloTime Pro」打开。").font(.caption).foregroundStyle(Color.glow)
-            }
             Toggle(isOn: $model.showTray) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("在菜单栏显示图标")

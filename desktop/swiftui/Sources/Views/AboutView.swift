@@ -22,7 +22,7 @@ private let frontendSummary =
     "基于 Swift 6 + SwiftUI 核心骨架，面向 macOS 26，界面全部用声明式 SwiftUI 搭建，材质采用系统的 Liquid Glass，霜面效果由 Metal 着色器经 layerEffect 实时绘制，倒计时、封存与开启等动效用 TimelineView、keyframe 与 TextRenderer 编排。" +
     "工程拆成 HelloTimeKit 逻辑框架与应用两层：模型、API 客户端、广场与「我的」等状态全部放在不依赖 SwiftUI 的框架里，用 Observation 的 @Observable 驱动视图，只有读到的属性变化才触发重绘，逻辑层可脱离界面单独测试。" +
     "网络层是一个 actor 包装的 URLSession 客户端，统一解包响应信封，访问令牌过期时由共享任务单飞刷新并重放请求；登录凭据存系统钥匙串，开发构建退回应用数据目录。" +
-    "原生能力方面接入了菜单与快捷键、菜单栏常驻图标、到期本地通知与原生保存框导出，后端零改动，经 :9080 反代可随时切换任一后端。"
+    "原生能力方面接入了菜单与快捷键、菜单栏常驻图标与原生保存框导出，后端零改动，经 :9080 反代可随时切换任一后端。"
 
 private let techNote: [String: String] = [
     "Swift": "Apple 设计的现代安全语言", "SwiftUI": "声明式 UI；Liquid Glass 材质与动画都由它驱动",

@@ -216,10 +216,6 @@ struct DetailView: View {
 
             VStack(alignment: .leading, spacing: 4) {
                 if !c.inPlaza { Text("这枚胶囊没有发布到广场，只有持有胶囊码的人能读到它。") }
-                if !c.isOpened, model.notifyEnabled, model.session.isLoggedIn,
-                   c.favoritedByMe || c.creator.nickname == model.session.user?.nickname {
-                    Label("到点时会发系统通知提醒你", systemImage: "bell.badge")
-                }
             }
             .font(.caption).foregroundStyle(.tertiary)
             Spacer()
@@ -287,13 +283,11 @@ struct DetailView: View {
                 try await model.api.unfavorite(id: c.id)
                 next.favoritedByMe = false
                 next.favoriteCount = max(0, c.favoriteCount - 1)
-                if c.creator.nickname != model.session.user?.nickname { model.notifier.cancel(id: c.id) }
             } else {
                 let r = try await model.api.favorite(id: c.id)
                 next.favoritedByMe = true
                 next.favoriteCount = r.favoriteCount
                 if !reduceMotion { burst += 1 }
-                if !c.isOpened { model.notifier.schedule(c) }
             }
             withAnimation(.snappy) { loader.set(next) }
             model.plaza.patchFavorited(id: c.id, favorited: next.favoritedByMe, count: next.favoriteCount)

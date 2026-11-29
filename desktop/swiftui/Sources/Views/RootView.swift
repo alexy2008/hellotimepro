@@ -79,7 +79,6 @@ struct RootView: View {
             SnapshotTour.runIfRequested(model)
             #endif
             await model.health.check()
-            if model.session.isLoggedIn { await model.notifier.sync(api: model.api) }
         }
         .task {
             // 连接标记：每 30 秒探一次后端

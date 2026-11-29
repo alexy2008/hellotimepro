@@ -167,7 +167,6 @@ struct MyListView: View {
     private func delete(_ c: CapsuleListItem) async {
         do {
             try await store.delete(c)
-            model.notifier.cancel(id: c.id)
             model.say("已删除《\(c.title)》")
             await model.myStats.refresh()
             await model.plaza.refreshAll()
@@ -179,7 +178,6 @@ struct MyListView: View {
     private func unfavorite(_ c: CapsuleListItem) async {
         do {
             try await store.unfavorite(c)
-            if c.creator.nickname != model.session.user?.nickname { model.notifier.cancel(id: c.id) }
             model.plaza.patchFavorited(id: c.id, favorited: false, count: max(0, c.favoriteCount - 1))
             await model.myStats.refresh()
         } catch {

@@ -1,6 +1,6 @@
 // ============================================================
 // 应用级状态：导航（侧栏 + 详情栈）、需要登录的拦截、弹层、轻提示、导出预填。
-// 菜单命令、托盘、通知点击都经由 AppModel.shared 进来，所以它是单例。
+// 菜单命令、托盘都经由 AppModel.shared 进来，所以它是单例。
 // ============================================================
 
 import SwiftUI
@@ -37,7 +37,7 @@ enum Page: String, Hashable, CaseIterable {
     var needsLogin: Bool { [.create, .mine, .favs, .settings].contains(self) }
 }
 
-/// 详情页路由：play = 进入时播放开启动画（通知点开、刚输码开启的已开启胶囊）
+/// 详情页路由：play = 进入时播放开启动画（刚输码开启的已开启胶囊）
 struct CapsuleRoute: Hashable {
     let code: String
     var play = false
@@ -65,7 +65,6 @@ final class AppModel {
     let health: HealthMonitor
     let create: CreateModel
     let myStats: MyStatsStore
-    let notifier: Notifier
     let tokenStorage: String
 
     var section: Page? = .home {
@@ -79,7 +78,7 @@ final class AppModel {
     var afterLogin: Page?
     /// 刚封存的回执（导出预填用）
     var lastReceiptCode: String?
-    /// 当前打开的详情页（导出预填、通知判断用）
+    /// 当前打开的详情页（导出预填用）
     var viewingCode: String?
     /// 每次「导出胶囊」打开时递增，导出窗重新预填
     var exportRequest = 0
@@ -96,7 +95,6 @@ final class AppModel {
         health = HealthMonitor(api: api)
         create = CreateModel(api: api)
         myStats = MyStatsStore(api: api)
-        notifier = Notifier()
 
         session.onUserChange.append { [weak self] old, new in
             guard let self else { return }
@@ -104,12 +102,7 @@ final class AppModel {
             self.myStats.clear()
             Task {
                 await self.plaza.refreshAll()       // favoritedByMe 随登录态变
-                if new == nil {
-                    self.notifier.cancelAll()
-                    if self.section?.needsLogin == true { self.section = .home }
-                } else {
-                    await self.notifier.sync(api: self.api)
-                }
+                if new == nil, self.section?.needsLogin == true { self.section = .home }
             }
         }
     }
@@ -175,17 +168,9 @@ final class AppModel {
 
     // MARK: 本机设置（只存在本机）
 
-    var notifyEnabled: Bool = UserDefaults.standard.object(forKey: "notifyEnabled") as? Bool ?? true {
-        didSet {
-            UserDefaults.standard.set(notifyEnabled, forKey: "notifyEnabled")
-            Task { notifyEnabled ? await notifier.sync(api: api) : notifier.cancelAll() }
-        }
-    }
     /// 侧栏收起成图标窄条（不完全隐藏）
     var sidebarRail: Bool = UserDefaults.standard.bool(forKey: "sidebarRail") {
-        didSet {
-            UserDefaults.standard.set(sidebarRail, forKey: "sidebarRail")
-        }
+        didSet { UserDefaults.standard.set(sidebarRail, forKey: "sidebarRail") }
     }
     var showTray: Bool = UserDefaults.standard.object(forKey: "showTray") as? Bool ?? true {
         didSet { UserDefaults.standard.set(showTray, forKey: "showTray") }

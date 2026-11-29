@@ -187,7 +187,6 @@ struct CreateView: View {
         switch result {
         case .success(let c):
             model.lastReceiptCode = c.code
-            model.notifier.schedule(c)
             withAnimation(.easeOut(duration: 0.25)) { receipt = c }
             Task { await model.plaza.refreshAll() }
         case .failure(let e):
