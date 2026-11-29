@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# 逻辑层单元测试（HelloTimeKitTests）：API 客户端（信封、401 刷新单飞与重放、登录失效）、
+# 「我的」列表续页、导出格式、时间说法。用 URLProtocol 桩，不需要后端。
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE"
+export PATH="/opt/homebrew/bin:$PATH"
+
+xcodegen generate --quiet
+set +e
+xcodebuild test \
+  -project HelloTime.xcodeproj -scheme HelloTime \
+  -derivedDataPath .build -destination 'platform=macOS' \
+  SYMROOT="$HERE/.build/Products" OBJROOT="$HERE/.build/Intermediates" \
+  > .test-log.txt 2>&1
+status=$?
+set -e
+grep -E "Test Case .*(passed|failed)|error:|Executed|TEST (SUCCEEDED|FAILED)" .test-log.txt | sed 's/^.*Test Case/Test Case/' | tail -60
+if [[ $status -ne 0 ]]; then
+  echo "❌ 测试失败（完整日志：desktop/swiftui/.test-log.txt）" >&2
+  exit $status
+fi
+echo "✅ 单元测试通过"

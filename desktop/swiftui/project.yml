@@ -1,0 +1,79 @@
+# XcodeGen 声明：HelloTime Pro · SwiftUI 原生桌面端（macOS 26+，Liquid Glass）。
+# 生成工程：xcodegen generate（.xcodeproj 不提交，见本目录 .gitignore）
+#
+# 三个 target：
+#   HelloTimeKit      逻辑层框架：模型、API 客户端（刷新单飞）、状态、导出格式。不依赖 SwiftUI，可单测。
+#   HelloTime         macOS 应用：界面、动效、着色器、菜单 / 托盘 / 通知等原生能力。
+#   HelloTimeKitTests 逻辑层单元测试（不需要启动 app）。
+name: HelloTime
+options:
+  bundleIdPrefix: pro.hellotime
+  deploymentTarget:
+    macOS: "26.0"
+  createIntermediateGroups: true
+
+settings:
+  base:
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "1"
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "26.0"
+    # 本地开发：ad-hoc 签名即可运行（本地通知也需要一个签了名的 .app）
+    CODE_SIGN_IDENTITY: "-"
+    CODE_SIGN_STYLE: Manual
+    DEVELOPMENT_TEAM: ""
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+
+targets:
+  HelloTimeKit:
+    type: framework
+    platform: macOS
+    sources:
+      - HelloTimeKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pro.hellotime.kit
+        GENERATE_INFOPLIST_FILE: YES
+        SKIP_INSTALL: YES
+
+  HelloTime:
+    type: application
+    platform: macOS
+    sources:
+      - Sources
+      - Assets.xcassets
+      # 2.0 头像（单线徽记 SVG，NSImage 直接渲染并按模板着色），原样引用 spec，不复制
+      - path: ../../spec/avatars/v2
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - target: HelloTimeKit
+    settings:
+      base:
+        PRODUCT_NAME: "HelloTime Pro"
+        PRODUCT_BUNDLE_IDENTIFIER: pro.hellotime.swiftui
+        INFOPLIST_FILE: Resources/Info.plist
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        HT_API_BASE: "http://127.0.0.1:9080"
+
+  HelloTimeKitTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - Tests
+    dependencies:
+      - target: HelloTimeKit
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: pro.hellotime.kit.tests
+        GENERATE_INFOPLIST_FILE: YES
+
+schemes:
+  HelloTime:
+    build:
+      targets:
+        HelloTime: all
+        HelloTimeKitTests: [test]
+    test:
+      targets:
+        - HelloTimeKitTests

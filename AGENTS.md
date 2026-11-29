@@ -46,9 +46,8 @@ DB_DRIVER=sqlite ./verification/scripts/verify-contract.sh <target>
 # 设计令牌（前端 / 全栈）：不带参数只查 spec
 ./verification/scripts/verify-design-tokens.sh <target>
 
-# 管理控制台（admin/server，见 docs/06-admin-console.md）：全程沙箱，不碰真实 data/
-./verification/scripts/verify-hello-manager.sh       # hello 命令行 + hello-ui 老接口回归
-./verification/scripts/verify-admin-contract.sh      # PG 专用库；DB_DRIVER=sqlite 跑临时 SQLite
+# hello 命令行 + hello-ui 老接口回归（HELLO_ROOT 沙箱，不碰真实 data/）
+./verification/scripts/verify-hello-manager.sh
 ```
 
 每个实现目录下都有 `./run`、`./build`、`./test`。

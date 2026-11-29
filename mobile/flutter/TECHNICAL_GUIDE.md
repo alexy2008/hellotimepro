@@ -1,6 +1,6 @@
 # HelloTime Pro Flutter 移动端技术手册 —— 一码多端如何落地
 
-> **2026-11-28 工程迁入**：Flutter 工程已从 `desktop/flutter` 迁到本目录的 [`app/`](app)（桌面端废弃，桌面目录改作管理控制台用途，见 `docs/06-admin-console.md`）。下文「一码多端」描述的是迁移前的形态，保留作历史记录；现在 `run` / `build` 直接 cd 到 `./app`，`lib/` 里的宽屏分支仍在但不再有桌面运行目标。
+> **2026-11-28 工程迁入**：Flutter 工程已从 `desktop/flutter` 迁到本目录的 [`app/`](app)（旧的 Flutter 桌面端已废弃；新的 Flutter 桌面端按 `docs/06-desktop-native.md` 单独建在 `desktop/flutter`，不与本工程共用）。下文「一码多端」描述的是迁移前的形态，保留作历史记录；现在 `run` / `build` 直接 cd 到 `./app`，`lib/` 里的宽屏分支仍在但不再有桌面运行目标。
 
 本文面向想了解 **Flutter「一份代码，桌面 + 移动双投影」** 如何工程化的读者。读完你应能回答：
 

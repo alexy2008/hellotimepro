@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# 启动 HelloTime Pro · SwiftUI 原生桌面端。
+#
+# 纯原生：没有 dev server 端口，URLSession 直连后端反代（默认 :9080，BACKEND_PROXY 可覆盖）。
+# 流程：./build → 前台执行 .app 里的可执行文件（hello 以进程存活判就绪，hello stop 的 SIGTERM 直接结束 app）。
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE"
+
+export HT_API_BASE="${BACKEND_PROXY:-${HT_API_BASE:-http://127.0.0.1:9080}}"
+./build
+APP=".build/Products/Debug/HelloTime Pro.app"
+echo "启动 HelloTime Pro（后端 → ${HT_API_BASE}，前台运行，关窗口或 Ctrl-C 退出）…"
+exec "$APP/Contents/MacOS/HelloTime Pro"

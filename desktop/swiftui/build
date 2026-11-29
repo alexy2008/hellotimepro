@@ -1,0 +1,45 @@
+#!/usr/bin/env bash
+# 构建 HelloTime Pro · SwiftUI 原生桌面端：xcodegen 生成工程 + xcodebuild 编译（Debug，ad-hoc 签名）。
+# 产物：.build/Products/Debug/HelloTime Pro.app
+# （显式给 SYMROOT / OBJROOT：本机 Xcode 若设了自定义构建位置，-derivedDataPath 管不到产物目录）
+set -euo pipefail
+
+HERE="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+cd "$HERE"
+export PATH="/opt/homebrew/bin:$PATH"
+
+if ! command -v xcodegen >/dev/null 2>&1; then
+  echo "需要 XcodeGen：brew install xcodegen" >&2
+  exit 1
+fi
+
+echo "==> xcodegen generate"
+xcodegen generate --quiet
+
+# 签名：默认 ad-hoc（"-"）。ad-hoc 构建能跑，但 macOS 不允许它发系统通知、钥匙串也会反复要授权；
+# 要体验通知 / 钥匙串，用自己的开发证书构建（不写进仓库，只走环境变量）：
+#   HT_SIGN_IDENTITY="Apple Development" HT_TEAM_ID=<你的 Team ID> ./build
+SIGN=()
+if [[ -n "${HT_SIGN_IDENTITY:-}" ]]; then
+  SIGN=(CODE_SIGN_IDENTITY="$HT_SIGN_IDENTITY" DEVELOPMENT_TEAM="${HT_TEAM_ID:-}" CODE_SIGN_STYLE=Automatic)
+  echo "==> 签名：$HT_SIGN_IDENTITY"
+fi
+
+echo "==> xcodebuild（macOS，Debug）"
+set +e
+xcodebuild build \
+  -project HelloTime.xcodeproj -scheme HelloTime \
+  -configuration Debug -derivedDataPath .build \
+  SYMROOT="$HERE/.build/Products" OBJROOT="$HERE/.build/Intermediates" \
+  -destination 'platform=macOS' \
+  ${HT_API_BASE:+HT_API_BASE="$HT_API_BASE"} ${SIGN[@]+"${SIGN[@]}"} \
+  > .build-log.txt 2>&1
+status=$?
+set -e
+if [[ $status -ne 0 ]]; then
+  grep -E "error:|warning: .*Sendable|BUILD FAILED" .build-log.txt | head -40 >&2
+  echo "❌ 构建失败（完整日志：desktop/swiftui/.build-log.txt）" >&2
+  exit $status
+fi
+tail -1 .build-log.txt
+echo "✅ 构建通过：.build/Products/Debug/HelloTime Pro.app"

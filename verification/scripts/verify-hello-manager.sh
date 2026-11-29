@@ -3,7 +3,7 @@
 #
 # 用 HELLO_ROOT / HELLO_PORT_FASTAPI / HELLO_PROXY_PORT 把 hello 指向临时沙箱，
 # 沙箱里只有一个假的 fastapi（标准库 HTTP 服务，只回 /api/v1/health），不碰真实的 data/ 与服务。
-# 管理控制台（docs/06-admin-console.md）改造 `hello web` 的每一步都必须让本脚本通过。
+# 改动 scripts/hello 或 hello-ui 后必须让本脚本通过。
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"

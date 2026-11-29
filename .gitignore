@@ -131,13 +131,13 @@ Makefile
 # --- Dev-manager 状态 ---
 .hello-state.json
 
-# --- Admin · WinUI 3（远程构建，脚本自 desktop/winui3 迁入）---
+# --- WinUI 3 原生桌面端（远程构建）---
 # 远端主机连接信息（个人设置，见 remote.env.example）
-admin/winui3/remote.env
+desktop/winui3/remote.env
 # 本地若出现 .NET 构建产物一并忽略（正常构建发生在远端 Windows）
-admin/winui3/bin/
-admin/winui3/obj/
-admin/winui3/build*.log
+desktop/winui3/bin/
+desktop/winui3/obj/
+desktop/winui3/build*.log
 
 # Qoder 生成的 repowiki
 .qoder/

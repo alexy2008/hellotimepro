@@ -1,0 +1,5 @@
+# xcodegen 生成物与构建输出
+HelloTime.xcodeproj/
+.build/
+.build-log.txt
+.test-log.txt

@@ -36,7 +36,7 @@
                                    ▼
                       M6 桌面端重构（规划中）
                       ├─ 桌面 APP：Electron · Tauri · Wails · pywebview · Deno desktop（薄壳内嵌 5 前端）
-                      └─ 管理控制台 Admin：React Web + SwiftUI · WinUI 3 · Qt/PySide · Flutter（admin/，见 06-admin-console）
+                      └─ 原生桌面端：SwiftUI · WinUI 3 · Qt/PySide · Flutter（直接做时间胶囊，表现力优先，见 06-desktop-native）
 ```
 
 每个扩散阶段以**参考实现的行为**为事实基准，新实现须通过契约验证才算合格。
@@ -677,12 +677,12 @@
 - 端到端：`hello start wechat` → DevTools `cli open --project` 打开工程 → 用户在工具里点「编译」→ fastapi 日志新增 `GET /api/v1/avatars 200`、`GET /api/v1/plaza/capsules?...&pageSize=15 200`、`GET /api/v1/health 200`、`GET /api/v1/capsules/{code} 200`，广场→详情导航链路打通；头像 PNG 在模拟器里正确渲染（用户目验确认）。
 - 待补：小程序自动化测试（miniprogram-automator）核心旅程。移动端 5 个实现（ios/android/flutter-mobile/react-native/wechat）至此**全部落地**。
 
-### M6 · 桌面端重构：桌面 APP + 桌面 Admin（规划中）
+### M6 · 桌面端重构：桌面 APP + 原生桌面端
 
 **状态**：📝 规划已定（2026-11-26），未开工。M5 桌面端「Web 壳 + 原生复刻 Web 界面」的定位调整为两组：
 
 - **桌面 APP**：只用**薄封装现有前端**的 Web 壳，**不复制前端代码**；每个壳内嵌一个不同的前端，5 壳对 5 前端。
-- **桌面 Admin**：原生 UI **不再复刻 Web 界面**，改为开发一套**管理员系统**，发挥原生桌面的长处（数据表格、多窗口、原生菜单/快捷键、图表、本地文件导出）。2026-11-28 扩展为管理控制台（React Web + 4 原生，均在 `admin/`），见下文与 `docs/06-admin-console.md`。
+- **原生桌面端**：功能与 Web 对齐，但**不复刻 Web 界面**，按各平台最强的表现手段重新设计（见下文与 `docs/06-desktop-native.md`）。（2026-11-26 原计划做「桌面 Admin」管理员系统，2026-11-28 曾扩展为管理控制台并做了后端，2026-11-29 放弃，见下文。）2026-11-28 扩展为管理控制台（React Web + 4 原生，均在 `admin/`），见下文与 `docs/06-admin-console.md`。
 
 **调整动机**：M5 的原生桌面端（swiftui / flutter / qt-pyside / winui3）把 Web 页面在原生里重画一遍，与 Web 实现的对比信息重复、维护成本高（2.0 升级后这四端仍停在 1.x）；而 Web 壳本就该薄——壳直接加载现有前端，前端升级到 2.0 时壳自动跟上。
 
@@ -698,7 +698,7 @@
 
 > 光谱：Electron「什么都自带」→ Tauri / Wails / pywebview「借系统 WebView + 各自原生语言桥」→ Deno desktop「同一份代码在系统 WebView 与自带 Chromium 间切换」。五种桥接模型各不相同，构成承重对比。
 >
-> 落选：NW.js（与 Electron 同类）、Electrobun（生态未稳）、Photino（C# 已由 winui3 Admin 覆盖）、Neutralinojs（与 Deno desktop 同属纯 JS 路线，后者运行时更完整，且有引擎切换这一独有教学点）。
+> 落选：NW.js（与 Electron 同类）、Electrobun（生态未稳）、Photino（C# 已由 winui3 原生端 覆盖）、Neutralinojs（与 Deno desktop 同属纯 JS 路线，后者运行时更完整，且有引擎切换这一独有教学点）。
 
 **不复制前端代码的规则**
 
@@ -736,17 +736,17 @@
 
 **落地顺序**：electron（改内嵌 angular）→ tauri（改内嵌 react）→ wails → pywebview → deno-desktop。
 
-#### 管理控制台 Admin（`admin/`，设计见 `docs/06-admin-console.md`）
+#### 原生桌面端（设计见 `docs/06-desktop-native.md`）
 
-> 2026-11-28 重新设计，**取代**原「10 个后端各实现 `/api/v1/admin/*`、MVP 只管业务」的预案。
+> 2026-11-29 定。取代此前的「桌面 Admin / 管理控制台」方案。
 
-- **定位**：高于业务应用的管理控制台——业务数据（用户 / 胶囊，管理员可看全文）+ 服务 + 配置 + 数据库 + 日志（审计 / 服务日志 / LLM 统计）。
-- **后端**：唯一一份 `admin/server`（FastAPI + uvicorn），与 hello-ui 同在 `:9090` 一个进程；直连业务库，**10 后端 + 5 全栈零改动**；自有 `data/admin.db` 存管理员、会话与审计。
-- **兼容**：`hello` 命令行与 hello-ui（`/`、`/api/*`）向下兼容，`verify-hello-manager.sh` 为回归门槛。
-- **客户端**（5 个，全部在 `admin/` 下）：`web`（React，参考实现）+ `swiftui` / `winui3` / `qt-pyside` / `flutter`；`desktop/` 只留桌面 APP 五壳。
-- **前置**：Flutter 同源工程挪到 `mobile/flutter`；`desktop/` 废弃的原生目录清理（winui3 远程构建脚本挪到 `admin/winui3` 复用）；`01-requirements.md` 改写「没有管理员」的表述。
-- 阶段 P0–P4 与待决项见设计文档 §9–§10。
-- **进度**：P0（回归基线、Flutter 迁到 `mobile/flutter/app`、清理 `desktop/`、需求文档改写）与 P1（`scripts/hellocore` + `admin/server`，契约 PG / SQLite 各 17/17 组）已于 2026-11-28 完成，记录见设计文档 §11；下一步 P2 先打磨看板式界面。
+- **为什么改**：管理控制台做下来（51 个接口、10 个页面、5 端对齐）规模超过业务应用本身，背离「同一个小需求多栈对比」的初衷；把管理接口写进 10 个后端代价又太大。2026-11-28 做的管理端后端（`admin/server`、`scripts/hellocore`、`spec/admin`、契约套件）与原型已于 2026-11-29 删除，git 历史可查。
+- **现在的方案**：swiftui / winui3 / qt-pyside / flutter 直接做时间胶囊应用，**后端零改动**，功能对齐 react-ts（F1–F12）。不做两套皮肤，但要有表现力：平台材质（毛玻璃、Mica / Acrylic）、封存 / 倒计时 / 开启等招牌动效、自绘的开启时间选择器等控件。
+- **Flutter**：展示自绘带来的桌面三端（macOS / Windows / Linux）一致，单独建 `desktop/flutter`；手机端另议。
+- **Qt**：以 Linux 为主，mac / Windows 也能运行；Linux 效果在 Windows 主机的 WSL2 里验证（2026-11-29 试跑可行，软件渲染约 40 fps）。
+- **保留下来的成果**：`verify-hello-manager.sh` 回归测试与 `hello` 的 `HELLO_ROOT` / 端口环境变量覆盖；Flutter 移动端工程迁到 `mobile/flutter/app`；`desktop/` 下旧的原生复刻目录已清理（WinUI 远程构建脚本保留在 `desktop/winui3`）。
+- **顺序**：SwiftUI → Flutter → Qt → WinUI 3，每端先出视觉方案确认。
+- **SwiftUI 已落地**（2026-11-29，`desktop/swiftui`）：视觉方案「霜与光」三稿确认后实现，功能 F1–F14，hello 名 `swiftui`，在 hello-ui 新增的「桌面原生」分组里；逻辑层 15 项单测，截图巡检与写路径自测见该目录 README。下一步 Flutter。
 
 ## 4. 并行策略
 
@@ -785,7 +785,7 @@ M2 6 个实现可以完全并行。M3 后端较多，建议按上述顺序投入
 | 桌面/移动布局强行共享导致两头不讨好（M5） | 中 | 分层共享：仅契约/令牌/逻辑共享，布局按 Web 桌面原型 vs `mobile.html` 各自对标 |
 | Deno desktop 实验性，升级破坏（M6） | 中 | 锁版本；排五壳最后；技术指南标注「前沿观察」 |
 | Wails `go:embed` 不能引用仓库外前端产物（M6） | 已确认 | `./build` 现编现拷到 gitignored 目录，不提交、不复制源码 |
-| Admin 改造 `hello web` 破坏 hello-ui / 命令行（M6） | 中 | 先建 `verify-hello-manager.sh` 基线，老接口 1:1 迁移，每步跑基线 |
+| 原生端视觉方向反复、四端工作量大（M6） | 中 | 每端先出视觉方案确认再实现；SwiftUI 先行作参考，Flutter / Qt / WinUI 依次跟进 |
 
 ## 7. 估算与节奏
 
@@ -837,6 +837,6 @@ M2 6 个实现可以完全并行。M3 后端较多，建议按上述顺序投入
 | 鉴权版「导出我的胶囊」还做吗？ | 否（2026-08-06 取消）。原生桥教学点已由「导出应用信息」在 Electron/Tauri 各演示一次，鉴权版需反向改造内嵌前端却不增加新对比信息；桥的挂载点保留 |
 | WinUI 3 Windows 环境？ | 用自有 Windows 机构建验证，排 M5 最后 |
 | 微信小程序 AppID？ | 本地调试用「测试号」即可；真机扫码才注册个人免费 AppID |
-| 桌面端如何重新分组？ | 2026-11-26：拆为「桌面 APP」与「桌面 Admin」（M6）。APP 只做 Web 薄壳、不复制前端代码，5 壳对 5 前端：Electron→angular、Tauri→react-ts、Wails→vue3-ts、pywebview→solid、Deno desktop→svelte；原生端不再复刻 Web 界面，改做管理员系统 |
+| 桌面端如何重新分组？ | 2026-11-26：拆为「桌面 APP」与「桌面 Admin」（M6）。APP 只做 Web 薄壳、不复制前端代码，5 壳对 5 前端：Electron→angular、Tauri→react-ts、Wails→vue3-ts、pywebview→solid、Deno desktop→svelte；原生端不再复刻 Web 界面，改做管理员系统。2026-11-29：「桌面 Admin」改为原生桌面端直接做时间胶囊应用（表现力优先，后端零改动），见 `docs/06-desktop-native.md` |
 | M6 桌面 APP 壳层做什么功能？ | 2026-11-26：五壳统一做「导出胶囊」（对话框预填：当前胶囊页 → 剪贴板 → 留空，可手输；JSON / Markdown / 卡片图 PNG；主窗口先导航到该胶囊页，再由注入脚本在页面里取数据或把详情节点转成图，壳层不发网络请求，不用系统截图）与「关于本壳」原生窗（只展示壳层技术信息，不显示后端状态，与前端关于页互补），替代 M5 的「导出应用信息」；深链因需改系统设置不做 |
 | Wails 能用软链引用前端产物吗？ | 否。`go:embed` 拒绝软链与 `..` 路径（Go 1.21 实测），生产构建在 `./build` 里现编现拷到 gitignored 目录 |
