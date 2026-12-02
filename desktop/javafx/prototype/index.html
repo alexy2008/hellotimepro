@@ -1,0 +1,1294 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>旋光 · JavaFX 视觉方案</title>
+<!--
+  HelloTime Pro · JavaFX 桌面端视觉方案原型（docs/06-desktop-native.md §6.2–6.3）
+  功能与文案同前四端；视觉是 JVM 桌面的「场景图 + CSS + 真 3D」：胶囊是一枚真正的 3D 钛金属胶囊。
+  网页用 WebGL 光线步进近似 JavaFX 的 SubScene / PhongMaterial / PointLight，每屏下方写明 JavaFX 的真实做法。
+  预览：launch.json 的 prototype-v2-merged（仓库根目录 :5530）→ /desktop/javafx/prototype/
+-->
+<style>
+:root{
+  --font:-apple-system,"SF Pro Text","Segoe UI","Noto Sans SC","PingFang SC","Microsoft YaHei",sans-serif;
+  --mono:"SF Mono","JetBrains Mono","Cascadia Mono",ui-monospace,Menlo,monospace;
+  --ease:cubic-bezier(.25,.1,.25,1); --spline:cubic-bezier(.6,0,.2,1); --spring:cubic-bezier(.34,1.56,.64,1);
+  --accent:#0a84ff;
+}
+:root,:root[data-theme="dark"]{
+  --bg:#121418; --studio:#232831; --surf:rgba(255,255,255,.045); --surf2:rgba(255,255,255,.075); --surf3:rgba(255,255,255,.11); --line:rgba(255,255,255,.1);
+  --solid:#1b1f25; --solid2:#262b33;
+  --text:#eef1f5; --text2:rgba(238,241,245,.7); --text3:rgba(238,241,245,.48);
+  --ti:#a9c1d8; --ti-c:rgba(169,193,216,.14); --xia:#ff8f7e; --xia-c:rgba(255,143,126,.15);
+  --foil:rgba(169,193,216,.07); --foil-line:rgba(169,193,216,.2);
+  --scroll:rgba(255,143,126,.08); --scroll-line:rgba(255,143,126,.3);
+  --danger:#ff6b6b; --scrim:rgba(0,0,0,.5); --deck:#0b0c0f; --ok:#4cd964;
+  color-scheme:dark;
+}
+:root[data-theme="light"]{
+  --bg:#eceef2; --studio:#ffffff; --surf:rgba(255,255,255,.6); --surf2:rgba(255,255,255,.85); --surf3:#fff; --line:rgba(20,30,45,.1);
+  --solid:#fbfbfc; --solid2:#f1f3f6;
+  --text:#1b1e23; --text2:rgba(27,30,35,.68); --text3:rgba(27,30,35,.48);
+  --ti:#47637f; --ti-c:rgba(71,99,127,.1); --xia:#d4503c; --xia-c:rgba(212,80,60,.09);
+  --foil:rgba(71,99,127,.06); --foil-line:rgba(71,99,127,.18);
+  --scroll:rgba(212,80,60,.05); --scroll-line:rgba(212,80,60,.25);
+  --danger:#d93025; --scrim:rgba(20,25,35,.3); --deck:#dcdfe4; --ok:#28a745;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{background:var(--deck);color:var(--text);font:14px/1.55 var(--font);-webkit-font-smoothing:antialiased;padding:18px 16px 40px}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea{font:inherit;color:inherit}
+.mono{font-family:var(--mono);font-variant-numeric:tabular-nums}
+svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+
+/* 演示区 */
+.deck{max-width:1280px;margin:0 auto 12px;display:flex;align-items:flex-end;gap:8px;flex-wrap:wrap}
+.deck h1{margin:0;font-size:22px;font-weight:800}
+.deck p{margin:2px 0 0;color:var(--text2)}
+.deck .sp{flex:1}
+.dpill{border:1px solid var(--line);background:var(--surf2);border-radius:999px;padding:5px 12px;font-size:13px}
+.dpill[aria-pressed="true"]{background:var(--accent);color:#fff;border-color:transparent}
+.seg-deck{display:inline-flex;border:1px solid var(--line);border-radius:999px;overflow:hidden}
+.seg-deck button{border:none;background:var(--surf2);padding:5px 12px;font-size:13px}
+.seg-deck button+button{border-left:1px solid var(--line)}
+.seg-deck button.on{background:var(--accent);color:#fff}
+
+/* ── 桌面 ── */
+.desk{position:relative;max-width:1280px;margin:0 auto;border-radius:12px;overflow:hidden;height:880px}
+.desk.mac{background:radial-gradient(60% 80% at 20% 0%,#4f6f9a,transparent 60%),radial-gradient(70% 80% at 100% 100%,#a85d50,transparent 60%),#2a3140}
+.desk.win{background:radial-gradient(60% 80% at 70% 20%,#4a86c8,transparent 60%),radial-gradient(60% 80% at 0% 100%,#1d3f6e,transparent 60%),#16263d}
+.desk.linux{background:radial-gradient(60% 80% at 15% 10%,#5a6e86,transparent 65%),radial-gradient(60% 70% at 95% 100%,#8c6a4a,transparent 65%),#2d3441}
+.osbar{position:absolute;left:0;right:0;top:0;height:28px;display:none;align-items:center;gap:2px;padding:0 10px;font-size:13px;z-index:30;color:#fff}
+.desk.mac .osbar{display:flex;background:rgba(20,24,30,.4);backdrop-filter:blur(20px)}
+.desk.linux .osbar{display:flex;background:#000;font-weight:700}
+.osbar .mi{border:none;background:none;color:inherit;padding:2px 9px;border-radius:5px;font-size:13px}
+.osbar .mi:hover,.osbar .mi.on{background:rgba(255,255,255,.18)}
+.osbar .mi.app{font-weight:700}
+.osbar .rt{margin-left:auto;display:flex;gap:4px;align-items:center}
+.osbar .clk{padding:0 6px}
+.desk.linux .osbar .clk{position:absolute;left:50%;transform:translateX(-50%)}
+.desk.linux .act{padding:1px 12px;border-radius:999px;background:rgba(255,255,255,.14)}
+.desk:not(.linux) .act{display:none}
+.trayico{border:none;background:none;color:#fff;height:22px;padding:0 6px;border-radius:5px;display:flex;align-items:center}
+.trayico:hover,.trayico.on{background:rgba(255,255,255,.18)}
+.taskbar{position:absolute;left:0;right:0;bottom:0;height:46px;display:none;align-items:center;justify-content:center;gap:6px;z-index:30;background:rgba(32,32,36,.85);backdrop-filter:blur(30px);border-top:1px solid rgba(255,255,255,.08);color:#fff}
+.desk.win .taskbar{display:flex}
+.taskbar .tb{width:40px;height:40px;border-radius:5px;border:none;background:none;display:grid;place-items:center;position:relative}
+.taskbar .tb.on{background:rgba(255,255,255,.1)}
+.taskbar .tb.on::after{content:"";position:absolute;bottom:2px;width:16px;height:3px;border-radius:2px;background:#4cc2ff}
+.taskbar .tray{position:absolute;right:10px;display:flex;align-items:center;gap:2px;font-size:12px}
+.taskbar .tray .trayico{height:38px}
+.taskbar .tclk{text-align:right;line-height:1.25;padding:0 8px}
+.gen{width:22px;height:22px;border-radius:6px;display:block}
+.winwrap{position:absolute;inset:14px;container-type:inline-size}
+.desk.mac .winwrap{top:44px}
+.desk.win .winwrap{bottom:60px}
+.desk.linux .winwrap{top:42px}
+.window{position:relative;height:100%;margin:0 auto;width:100%;border-radius:10px;overflow:hidden;display:flex;flex-direction:column;isolation:isolate;
+  background:radial-gradient(90% 70% at 60% 25%,var(--studio),var(--bg) 70%);box-shadow:0 20px 50px rgba(0,0,0,.45),0 0 0 1px rgba(0,0,0,.3);transition:width .35s var(--ease)}
+.desk.win .window{border-radius:8px}
+.window.narrow{width:440px}
+/* 原生窗口装饰（StageStyle.DECORATED）：系统画标题栏 */
+.ostitle{height:32px;flex:none;display:flex;align-items:center;justify-content:center;position:relative;font-size:13px;color:var(--text2);background:var(--solid2);border-bottom:1px solid var(--line)}
+.ostitle .lights{position:absolute;left:12px;display:none;gap:8px}
+.ostitle .lights i{width:12px;height:12px;border-radius:50%}
+.ostitle .lights i:nth-child(1){background:#ff5f57}.ostitle .lights i:nth-child(2){background:#febc2e}.ostitle .lights i:nth-child(3){background:#28c840}
+.desk.mac .ostitle .lights{display:flex}
+.ostitle .caps{position:absolute;right:0;top:0;bottom:0;display:none}
+.desk.win .ostitle .caps{display:flex}
+.desk.win .ostitle{justify-content:flex-start;padding-left:12px;font-size:12px}
+.ostitle .caps span{width:46px;display:grid;place-items:center;font-size:11px}
+.ostitle .caps span:last-child:hover{background:#c42b1c;color:#fff}
+.desk.linux .ostitle{height:38px;font-weight:700}
+.ostitle .gcaps{position:absolute;right:8px;display:none;gap:8px}
+.desk.linux .ostitle .gcaps{display:flex}
+.ostitle .gcaps span{width:22px;height:22px;border-radius:50%;background:var(--surf3);display:grid;place-items:center;font-size:10px}
+.menubar{height:28px;flex:none;display:flex;align-items:center;padding:0 6px;border-bottom:1px solid var(--line);background:var(--solid)}
+.desk.mac .menubar{display:none}
+.menubar .mi{border:none;background:none;border-radius:4px;padding:2px 10px;font-size:13px}
+.menubar .mi:hover,.menubar .mi.on{background:var(--surf3)}
+
+/* 应用头部：标志 + 分段导航（ToggleGroup）+ 右侧 MenuButton */
+/* 左侧导航：展开 230 / 收起 64，选中项是浅色块 + 强调色图标（不用竖条） */
+.shell{flex:1;display:flex;min-height:0;position:relative}
+.sidenav{width:230px;flex:none;display:flex;flex-direction:column;padding:10px 10px 12px;border-right:1px solid var(--line);background:color-mix(in srgb,var(--solid) 55%,transparent);transition:width .3s var(--spline);overflow:hidden}
+.window.collapsed .sidenav,.window.narrow .sidenav{width:64px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:15px;white-space:nowrap;height:42px;margin-bottom:8px}
+.navlist{flex:1;display:flex;flex-direction:column;gap:2px;overflow:auto}
+.nv{display:flex;align-items:center;gap:12px;height:38px;width:100%;padding:0 12px;border:none;background:none;border-radius:9px;text-align:left;color:var(--text2);font-weight:600;white-space:nowrap;flex:none}
+.nv:hover{background:var(--surf2);color:var(--text)}
+.nv.on{background:var(--surf3);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.15),inset 0 1px 0 rgba(255,255,255,.06)}
+.nv.on svg{color:var(--accent)}
+.nv kbd{margin-left:auto;font:11px var(--font);color:var(--text3)}
+.navsec{font-size:12px;font-weight:700;color:var(--text3);padding:12px 12px 4px;white-space:nowrap;min-height:12px}
+.sidefoot{display:flex;flex-direction:column;gap:2px;padding-top:8px;border-top:1px solid var(--line)}
+.merow{height:48px;padding:0 8px}
+.merow small{display:block;font-size:11px;color:var(--text3);font-weight:400;line-height:1.2}
+.conn{font-size:12px;font-weight:400;height:30px}
+.dotw{width:18px;display:grid;place-items:center;flex:none}
+.col-only{display:none}
+.window.collapsed .sidenav .lbl,.window.narrow .sidenav .lbl,.window.collapsed .nv kbd,.window.narrow .nv kbd{display:none}
+.window.collapsed .nv,.window.narrow .nv{justify-content:center;padding:0}
+.window.collapsed .navsec,.window.narrow .navsec{padding:6px 0;min-height:0}
+.window.collapsed .brand,.window.narrow .brand{justify-content:center}
+.window.collapsed .brand .appicon,.window.narrow .brand .appicon{display:none}
+.window.collapsed .col-only,.window.narrow .col-only{display:inline-flex}
+.tooltip{position:absolute;z-index:75;left:70px;padding:5px 9px;border-radius:6px;font-size:12px;white-space:nowrap;pointer-events:none;background:var(--solid2);border:1px solid var(--line);box-shadow:0 4px 12px rgba(0,0,0,.3);opacity:0;transition:opacity .12s}
+.tooltip.on{opacity:1}
+.iconbtn{width:34px;height:34px;border-radius:9px;border:none;background:none;display:grid;place-items:center;flex:none}
+.iconbtn:hover{background:var(--surf3)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--ok);flex:none}
+body.offline .dot{background:var(--danger)}
+.user-only,.guest-only{display:none}
+body:not(.guest) .user-only{display:flex}
+body.guest .guest-only{display:flex}
+.avatar{width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;background:var(--c)}
+.avatar::after{content:"";width:62%;height:62%;background:#fff;-webkit-mask:var(--svg) center/contain no-repeat;mask:var(--svg) center/contain no-repeat}
+.avatar.s{width:18px;height:18px}.avatar.m{width:28px;height:28px}.avatar.l{width:72px;height:72px}
+.appicon{display:inline-block;width:22px;height:22px;border-radius:6px;overflow:hidden;flex:none;vertical-align:middle;background:radial-gradient(circle at 50% 40%,#3a4250,#15181d)}
+.appicon img{width:100%;height:100%;object-fit:cover;display:block}
+.appicon.xl{width:110px;height:110px;border-radius:26px}
+
+.content{flex:1;position:relative;overflow:hidden;container-type:inline-size}
+.screen{position:absolute;inset:0;overflow:auto;padding:12px 32px 40px;display:none}
+.screen.on{display:block;animation:fadeIn .3s var(--ease)}
+@keyframes fadeIn{from{opacity:0;transform:scale(.99)}}
+.window.narrow .screen{padding:10px 14px 30px}
+.clamp{max-width:1100px;margin:0 auto}
+.pagehead{display:flex;align-items:center;gap:10px;margin:6px 0 6px}
+.pagehead h1{margin:0;font-size:28px;font-weight:800}
+.pagehead .sp{flex:1}
+.lede{color:var(--text2);margin:0 0 18px}
+
+/* 控件（自写 CSS 主题，-fx- 属性的网页近似） */
+.btn{height:36px;padding:0 18px;border-radius:9px;border:1px solid var(--line);background:linear-gradient(var(--surf3),var(--surf2));font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px;white-space:nowrap;box-shadow:0 1px 2px rgba(0,0,0,.12)}
+.btn:hover{filter:brightness(1.08)}
+.btn:active{transform:translateY(1px)}
+.btn.default{background:linear-gradient(color-mix(in srgb,var(--accent) 85%,#fff),var(--accent));color:#fff;border-color:transparent}
+.btn.ghost{background:none;box-shadow:none;border-color:transparent;color:var(--accent)}
+.btn.danger{background:var(--danger);color:#fff;border-color:transparent}
+.btn.lg{height:44px;padding:0 24px;font-size:15px}
+.card{background:var(--surf2);border:1px solid var(--line);border-radius:16px;box-shadow:0 1px 2px rgba(0,0,0,.08)}
+.badge{font-size:11px;font-weight:700;padding:2px 8px;border-radius:5px;background:var(--surf3);color:var(--text2);white-space:nowrap;border:1px solid var(--line)}
+.badge.ti{background:var(--ti-c);color:var(--ti);border-color:transparent}
+.badge.xia{background:var(--xia-c);color:var(--xia);border-color:transparent}
+.badge.mytag{background:var(--accent);color:#fff;border-color:transparent}
+.toggles{display:inline-flex;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--surf)}
+.toggles button{border:none;background:none;height:34px;padding:0 14px;font-weight:600;color:var(--text2)}
+.toggles button+button{border-left:1px solid var(--line)}
+.toggles button small{font-weight:400;color:var(--text3);margin-left:4px}
+.toggles button.on{background:var(--accent);color:#fff}
+.toggles button.on small{color:rgba(255,255,255,.75)}
+.tf{display:flex;align-items:center;gap:8px;height:36px;border-radius:9px;border:1px solid var(--line);background:var(--surf);padding:0 12px;min-width:240px}
+.tf:focus-within{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
+.tf input{flex:1;border:none;background:none;outline:none}
+.tf .clear{border:none;background:var(--surf3);width:18px;height:18px;border-radius:50%;font-size:10px;display:none}
+.tf input:not(:placeholder-shown)+.clear{display:grid;place-items:center}
+.combo{height:36px;border-radius:9px;border:1px solid var(--line);background:linear-gradient(var(--surf3),var(--surf2));padding:0 30px 0 12px;font-weight:600;position:relative}
+.combo::after{content:"⌄";position:absolute;right:10px;top:5px;color:var(--text3)}
+.check{width:20px;height:20px;border-radius:6px;border:1px solid var(--line);background:var(--surf);display:grid;place-items:center;flex:none}
+.check.on{background:var(--accent);border-color:transparent;color:#fff}
+.check.on::after{content:"✓";font-size:12px;font-weight:800}
+.form{display:grid;grid-template-columns:110px 1fr;gap:12px 14px;align-items:center}
+.form label{color:var(--text2);text-align:right;font-size:13px}
+.form input{height:36px;border-radius:9px;border:1px solid var(--line);background:var(--surf);padding:0 12px;outline:none;width:100%;max-width:340px}
+.form input:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
+.form small{grid-column:2;margin-top:-8px;font-size:12px;color:var(--text3)}
+.form small.err{color:var(--danger)}
+.err-t{color:var(--danger);font-size:13px;min-height:20px;margin-top:6px}
+.statusp{text-align:center;padding:40px 20px;color:var(--text2);grid-column:1/-1}
+.statusp h3{color:var(--text);font-size:20px;margin:12px 0 4px}
+
+/* NotificationPane（顶部滑下的通知条）、ContextMenu、Dialog */
+.notif{position:absolute;z-index:95;left:0;right:0;top:0;display:flex;align-items:center;gap:12px;padding:10px 20px;background:var(--solid2);border-bottom:1px solid var(--line);box-shadow:0 4px 14px rgba(0,0,0,.2);transform:translateY(-110%);transition:transform .3s var(--spline);font-size:13px}
+.notif.on{transform:none}
+.notif .ic{width:20px;height:20px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-size:12px;font-weight:800}
+.notif .x{margin-left:auto;border:none;background:none;color:var(--text3)}
+.menu{position:absolute;z-index:70;min-width:220px;padding:5px;border-radius:9px;display:none;background:var(--solid2);box-shadow:0 8px 28px rgba(0,0,0,.35),0 0 0 1px var(--line)}
+.menu.on{display:block;animation:fadeIn .12s}
+.menu>button,.menu .h{display:flex;align-items:center;gap:10px;width:100%;height:30px;padding:0 12px;border:none;background:none;border-radius:6px;text-align:left}
+.menu>button:hover{background:var(--accent);color:#fff}
+.menu .h{height:auto;padding:6px 12px;font-size:12px;color:var(--text3)}
+.menu kbd{margin-left:auto;font:12px var(--font);opacity:.6}
+.menu hr{border:none;border-top:1px solid var(--line);margin:4px 6px}
+.scrim{position:absolute;inset:0;z-index:80;background:var(--scrim);opacity:0;pointer-events:none;transition:opacity .25s}
+.scrim.on{opacity:1;pointer-events:auto}
+.dialog{position:absolute;z-index:90;left:50%;top:50%;width:460px;max-width:calc(100% - 32px);max-height:calc(100% - 48px);overflow:auto;border-radius:12px;
+  background:var(--solid);box-shadow:0 14px 50px rgba(0,0,0,.45),0 0 0 1px var(--line);opacity:0;pointer-events:none;transform:translate(-50%,-48%) scale(.96);transition:.25s var(--spline)}
+.dialog.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
+.dhead{display:flex;align-items:center;gap:14px;padding:18px 22px;background:var(--solid2);border-bottom:1px solid var(--line)}
+.dhead h2{margin:0;font-size:18px;font-weight:800;flex:1}
+.dhead .gfx{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font-size:20px;font-weight:800;color:#fff;background:var(--accent);flex:none}
+.dhead .gfx.warn{background:#e0a100}.dhead .gfx.err{background:var(--danger)}
+.dbody{padding:18px 22px}
+.dbody .sub{color:var(--text2);margin:0 0 14px}
+.bbar{display:flex;gap:8px;padding:0 22px 18px;justify-content:flex-end}
+
+/* 胶囊快照（node.snapshot） */
+.capimg{display:block;width:100%;height:100%;object-fit:contain}
+.pedestal{position:absolute;left:50%;bottom:16%;width:46%;height:16px;transform:translateX(-50%);border-radius:50%;background:radial-gradient(closest-side,rgba(0,0,0,.45),transparent);pointer-events:none}
+
+/* 首页 */
+.hero{display:grid;grid-template-columns:1fr 1.05fr;gap:24px;align-items:stretch;margin-bottom:24px}
+.eyebrow{font-size:12px;font-weight:700;color:var(--ti);letter-spacing:1.5px}
+.hero h2{font-size:42px;line-height:1.15;margin:12px 0 12px;font-weight:800}
+.hero h2 em{font-style:normal;color:var(--xia)}
+.hero p{color:var(--text2);margin:0 0 22px}
+.cta{display:flex;gap:10px;flex-wrap:wrap;margin-bottom:24px}
+.quick .k{font-size:12px;color:var(--text3);margin-bottom:6px}
+.quick .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.now{display:flex;align-items:center;gap:8px;margin-top:14px;font-size:12px;color:var(--text3)}
+.herostage{position:relative;overflow:hidden;min-height:360px;display:flex;flex-direction:column;cursor:pointer;background:radial-gradient(70% 60% at 50% 40%,var(--surf3),transparent 75%),var(--surf)}
+.herostage .cvw{position:relative;flex:1;min-height:270px}
+.herostage canvas{position:absolute;inset:0;width:100%;height:100%}
+.herostage .slip{padding:14px 18px;border-top:1px solid var(--line);display:flex;gap:10px;align-items:center;background:var(--surf)}
+.herostage .slip .k{font-size:12px;color:var(--text3)}
+.herostage .slip b{display:block}
+.cd{color:var(--ti);font-weight:700}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:26px}
+.stat{padding:14px 18px}
+.stat b{display:block;font:700 30px/1.1 var(--mono)}
+.stat span{font-size:12px;color:var(--text2)}
+.sechead{display:flex;align-items:flex-end;gap:12px;margin:8px 0 14px}
+.sechead h3{margin:0;font-size:19px;font-weight:800}
+.sechead p{margin:2px 0 0;color:var(--text3);font-size:13px}
+.sechead .sp{flex:1}
+
+/* 卡片：陈列柜 */
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:16px}
+.ccard{display:flex;flex-direction:column;overflow:hidden;cursor:pointer;transition:transform .25s var(--ease),box-shadow .25s;animation:cardIn .45s var(--spline) both;animation-delay:calc(var(--i)*45ms)}
+@keyframes cardIn{from{opacity:0;transform:translateY(16px)}}
+.ccard:hover{transform:translateY(-3px);box-shadow:0 14px 28px rgba(0,0,0,.25)}
+.ccard .shot{position:relative;height:120px;background:radial-gradient(60% 80% at 50% 45%,var(--surf3),transparent 75%),var(--surf)}
+.ccard .shot img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;transition:transform .5s var(--spring)}
+.ccard:hover .shot img{transform:rotate(-4deg) scale(1.05)}
+.ccard .bdg{position:absolute;left:10px;top:10px;display:flex;gap:4px}
+.ccard .body{padding:12px 16px 14px;display:flex;flex-direction:column;gap:4px;flex:1}
+.ccard h3{margin:0;font-size:15px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ccard .who{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--text2)}
+.ccard p{margin:0;font-size:13px;color:var(--text2);display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.ccard .foot{display:flex;align-items:center;font-size:12px;color:var(--text3);margin-top:auto;padding-top:6px}
+.ccard .foot .sp{flex:1}
+.ccard .foot .xt{color:var(--xia);font-weight:700}
+.heart{display:inline-flex;align-items:center;gap:4px}
+.heart svg{width:14px;height:14px}
+.toolbar{display:flex;gap:10px;align-items:center;margin-bottom:12px;flex-wrap:wrap}
+.toolbar .sp{flex:1}
+.count{font-size:12px;color:var(--text3);margin:0 0 12px}
+/* Pagination 控件 */
+.pagination{display:flex;justify-content:center;align-items:center;gap:6px;margin-top:22px}
+.pagination button{min-width:32px;height:32px;border-radius:8px;border:1px solid transparent;background:none;font-weight:600;color:var(--text2)}
+.pagination button.on{border-color:var(--accent);color:var(--accent)}
+.pagination .bul{display:flex;gap:6px;margin-left:8px}
+.pagination .bul i{width:7px;height:7px;border-radius:50%;background:var(--text3)}
+.pagination .bul i.on{background:var(--accent)}
+
+/* 详情 */
+.detail{display:grid;grid-template-columns:minmax(0,1.2fr) minmax(300px,1fr);gap:24px;align-items:start}
+.stage{position:relative;height:560px;overflow:hidden;background:radial-gradient(70% 55% at 50% 38%,var(--surf3),transparent 72%),var(--surf);touch-action:none}
+.stage canvas{position:absolute;left:0;right:0;top:0;height:64%;width:100%;cursor:grab;transition:opacity .6s,transform .8s var(--spline)}
+.stage canvas:active{cursor:grabbing}
+.stage .hint{position:absolute;left:0;right:0;top:12px;text-align:center;font-size:11px;color:var(--text3)}
+.cdwrap{position:absolute;left:0;right:0;bottom:22px;text-align:center;transition:opacity .4s}
+.cdwrap .k{font-size:13px;color:var(--text2);font-weight:700;margin-bottom:8px}
+.flips{display:inline-flex;gap:10px;align-items:flex-end}
+.funit{display:flex;flex-direction:column;align-items:center;gap:4px}
+.funit small{font-size:11px;color:var(--text3)}
+/* 翻页数字：上半页翻下（RotateTransition 绕 X 轴） */
+.fc{position:relative;height:64px;min-width:58px;padding:0 6px;perspective:300px;font:700 44px/64px var(--mono);color:var(--text)}
+.fc .h{position:absolute;left:0;right:0;height:50%;overflow:hidden;background:linear-gradient(var(--solid2),var(--solid));border:1px solid var(--line);text-align:center}
+.fc .h span{display:block;height:64px}
+.fc .up,.fc .fu{top:0;border-radius:8px 8px 0 0;border-bottom:none}
+.fc .dn,.fc .fd{bottom:0;border-radius:0 0 8px 8px;border-top:1px solid rgba(0,0,0,.35)}
+.fc .dn span,.fc .fd span{margin-top:-32px}
+.fc .fu{transform-origin:50% 100%;backface-visibility:hidden;z-index:2}
+.fc .fd{transform-origin:50% 0;transform:rotateX(90deg);z-index:2}
+.fc.go .fu{animation:fu .28s ease-in forwards}
+.fc.go .fd{animation:fd .28s .28s ease-out forwards}
+@keyframes fu{to{transform:rotateX(-90deg)}}
+@keyframes fd{to{transform:rotateX(0)}}
+body.reduce .fc.go .fu,body.reduce .fc.go .fd{animation-duration:.01ms;animation-delay:0s}
+.stage.near .funit.sec .fc{color:var(--xia)}
+.cdcap{font-size:12px;color:var(--text2);max-width:400px;margin:10px auto 0}
+.cdcap b{color:var(--ti)}
+.stage.near .cdcap b{color:var(--xia);animation:breathe 1.2s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.4}}
+.letter{position:absolute;inset:18px;overflow:auto;border-radius:14px;padding:22px 26px;background:var(--scroll),var(--solid);border:1px solid var(--scroll-line);
+  clip-path:inset(50% 0 50% 0);opacity:0;pointer-events:none;transition:clip-path .9s var(--spline),opacity .2s}
+.letter::before,.letter::after{content:"";position:sticky;display:block;left:0;right:0;height:0}
+.letter .lm{display:flex;justify-content:space-between;font-size:11px;color:var(--xia);font-weight:700;letter-spacing:.8px}
+.letter h2{margin:8px 0 2px;font-size:24px;font-weight:800}
+.letter .from{font-size:12px;color:var(--text3);margin-bottom:12px}
+.letter p{margin:0 0 6px;line-height:1.85;font-size:15px}
+.letter .lf{display:flex;justify-content:space-between;align-items:flex-end;gap:12px;font-size:12px;color:var(--text3);margin-top:14px;border-top:1px dashed var(--scroll-line);padding-top:10px}
+.letter .lf b{color:var(--text2)}
+.ln{opacity:0;transform:translateY(6px);transition:opacity .5s,transform .5s var(--ease)}
+.ln.on{opacity:1;transform:none}
+.stage.unroll .letter,.stage.done .letter{clip-path:inset(0 0 0 0);opacity:1;pointer-events:auto}
+.stage.unroll canvas{opacity:0;transform:scale(1.3)}
+.stage.done canvas,.stage.done .cdwrap,.stage.done .hint,.stage.opening .cdwrap,.stage.opening .hint,.stage.unroll .cdwrap{opacity:0;pointer-events:none}
+.stage.done canvas{display:none}
+.skip{position:absolute;right:16px;top:12px;font-size:11px;color:var(--text3);opacity:0}
+.stage.opening .skip{opacity:1}
+.side h2{margin:6px 0 4px;font-size:26px;line-height:1.25;font-weight:800}
+.side .who{display:flex;gap:8px;align-items:center;color:var(--text2);font-size:13px;margin-bottom:16px}
+.kv{display:grid;grid-template-columns:auto 1fr auto;gap:0}
+.kv>*{padding:12px 16px;border-top:1px solid var(--line);display:flex;align-items:center}
+.kv>:nth-child(-n+3){border-top:none}
+.kv .k{color:var(--text2);gap:10px;white-space:nowrap}
+.kv .k svg{color:var(--ti)}
+.kv .v{justify-content:flex-end;text-align:right}
+.acts2{display:flex;gap:10px;margin-top:14px}
+.acts2 .btn{flex:1;height:40px}
+.favbtn{position:relative}
+.favbtn.on svg{fill:var(--xia);stroke:var(--xia)}
+.favbtn.pop svg{animation:hpop .6s var(--spring);filter:drop-shadow(0 0 8px var(--xia))}
+@keyframes hpop{0%{transform:scale(1)}25%{transform:scale(.6)}65%{transform:scale(1.4)}100%{transform:scale(1)}}
+.favbtn .ring{position:absolute;left:28px;top:50%;width:10px;height:10px;margin:-5px 0 0 -5px;border-radius:50%;border:2px solid var(--xia);opacity:0;pointer-events:none}
+.favbtn.pop .ring{animation:ring .6s ease-out}
+@keyframes ring{0%{opacity:.9;transform:scale(.4)}100%{opacity:0;transform:scale(4)}}
+.note-s{font-size:12px;color:var(--text3);margin:12px 0 0}
+
+/* 8 位码：铭牌 */
+.cells{display:flex;gap:6px}
+.cell input{width:44px;height:56px;border-radius:8px;border:1px solid var(--line);text-align:center;font:700 24px var(--mono);text-transform:uppercase;outline:none;color:var(--text);
+  background:linear-gradient(180deg,var(--surf3),var(--surf));box-shadow:inset 0 1px 0 rgba(255,255,255,.08),0 1px 2px rgba(0,0,0,.2);transition:all .35s var(--spline)}
+.cell input:focus{border-color:var(--accent);box-shadow:0 0 0 3px color-mix(in srgb,var(--accent) 30%,transparent)}
+.cells.sm .cell input{width:34px;height:42px;font-size:18px}
+.cells.err{animation:shake .45s}
+.cells.err input{border-color:var(--danger)}
+@keyframes shake{20%,60%{transform:translateX(-7px)}40%,80%{transform:translateX(7px)}}
+.cells.merge{gap:0}
+.cells.merge .cell input{border-radius:0;border-left-color:transparent;border-right-color:transparent;background:var(--ti-c);color:var(--ti)}
+.cells.merge .cell:first-child input{border-radius:30px 0 0 30px}
+.cells.merge .cell:last-child input{border-radius:0 30px 30px 0}
+
+/* 写一枚：钛箔信纸 + 保险箱旋钮 */
+.create{display:grid;grid-template-columns:minmax(0,1fr) 430px;gap:24px;align-items:start}
+.foil{position:relative;border-radius:14px;padding:20px 24px 12px;border:1px solid var(--foil-line);
+  background:repeating-linear-gradient(90deg,transparent 0 3px,rgba(255,255,255,.018) 3px 4px),linear-gradient(160deg,var(--foil),transparent 60%),var(--surf)}
+.foil.shake{animation:shake .45s}
+.foil .ttl{width:100%;border:none;background:none;outline:none;font-size:21px;font-weight:800;padding:4px 0 10px;border-bottom:1px solid var(--foil-line)}
+.foil textarea{width:100%;height:270px;border:none;background:none;outline:none;resize:none;line-height:30px;padding-top:6px;
+  background-image:linear-gradient(transparent 29px,var(--foil-line) 29px 30px);background-size:100% 30px;background-attachment:local}
+.foil .cnt{text-align:right;font-size:12px;color:var(--text3)}
+.ai-row{display:flex;align-items:center;gap:10px;margin:14px 0 18px;flex-wrap:wrap}
+.topics .row{display:flex;align-items:center;gap:12px;padding:10px 16px;cursor:pointer}
+.topics .row+.row{border-top:1px solid var(--line)}
+.topics .row:hover{background:var(--surf3)}
+.topics .row .t{flex:1}
+.topics .row small{display:block;color:var(--text3);font-size:12px}
+.topics em{font-style:normal;font-size:12px;color:var(--ti)}
+.picker{padding:18px 20px 20px;position:relative}
+.picker h4{margin:0;font-size:16px;font-weight:800}
+.picker .sub{margin:2px 0 6px;font-size:12px;color:var(--text3)}
+.knobwrap{position:relative;width:280px;height:280px;margin:12px auto 6px;user-select:none;touch-action:none;outline:none}
+.knobwrap .pointer{position:absolute;left:50%;top:-2px;margin-left:-9px;width:0;height:0;border-left:9px solid transparent;border-right:9px solid transparent;border-top:14px solid var(--xia);z-index:3;filter:drop-shadow(0 2px 3px rgba(0,0,0,.4));transition:transform .08s}
+.knobwrap.click .pointer{transform:translateY(3px)}
+.bezel{position:absolute;inset:6px;border-radius:50%;background:radial-gradient(circle at 50% 30%,#4a5361,#1c2027);box-shadow:0 10px 30px rgba(0,0,0,.45),inset 0 2px 2px rgba(255,255,255,.15)}
+:root[data-theme="light"] .bezel{background:radial-gradient(circle at 50% 30%,#f3f5f8,#b9c1cc);box-shadow:0 10px 26px rgba(0,0,0,.22),inset 0 2px 2px #fff}
+.dial{position:absolute;inset:14px;border-radius:50%;cursor:grab;
+  background:repeating-conic-gradient(from 0deg,rgba(255,255,255,.08) 0 1.5deg,rgba(0,0,0,.12) 1.5deg 3deg),radial-gradient(circle at 40% 30%,#6c7684,#2a3039 70%);box-shadow:inset 0 0 0 1px rgba(255,255,255,.08)}
+:root[data-theme="light"] .dial{background:repeating-conic-gradient(from 0deg,rgba(255,255,255,.35) 0 1.5deg,rgba(0,0,0,.06) 1.5deg 3deg),radial-gradient(circle at 40% 30%,#ffffff,#c5ccd6 70%)}
+.dial:active{cursor:grabbing}
+.dial .face{position:absolute;inset:22px;border-radius:50%;background:radial-gradient(circle at 45% 35%,#3a414c,#1e2229);box-shadow:inset 0 2px 6px rgba(0,0,0,.6),0 0 0 1px rgba(255,255,255,.06)}
+:root[data-theme="light"] .dial .face{background:radial-gradient(circle at 45% 35%,#fbfcfd,#dfe4ea);box-shadow:inset 0 2px 6px rgba(0,0,0,.15)}
+.dial .mark{position:absolute;left:50%;top:50%;width:0;height:0}
+.dial .mark i{position:absolute;left:-1px;top:-104px;width:2px;height:10px;background:rgba(255,255,255,.55);border-radius:1px}
+:root[data-theme="light"] .dial .mark i{background:rgba(0,0,0,.4)}
+.dial .mark.minor i{height:5px;top:-104px;opacity:.5}
+.dial .mark b{position:absolute;left:-30px;width:60px;top:-90px;text-align:center;font-size:11px;font-weight:600;color:rgba(255,255,255,.75)}
+:root[data-theme="light"] .dial .mark b{color:rgba(0,0,0,.6)}
+.dial .mark.hit b{color:var(--xia)}
+.cap{position:absolute;inset:92px;border-radius:50%;z-index:2;pointer-events:none;display:grid;place-items:center;text-align:center;
+  background:radial-gradient(circle at 40% 30%,#59626f,#232830);box-shadow:0 4px 10px rgba(0,0,0,.5),inset 0 1px 1px rgba(255,255,255,.2);color:#fff}
+:root[data-theme="light"] .cap{background:radial-gradient(circle at 40% 30%,#fff,#cfd5dd);color:#1b1e23;box-shadow:0 4px 10px rgba(0,0,0,.2),inset 0 1px 1px #fff}
+.cap b{font-size:15px;line-height:1.1}
+.cap small{font-size:10px;opacity:.7}
+.readout{text-align:center;margin:6px 0 8px}
+.readout .big{font-size:20px;font-weight:800}
+.readout .big b{color:var(--ti)}
+.readout .exact{font-size:13px;color:var(--text2)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 8px;justify-content:center}
+.chips button{height:30px;padding:0 12px;border-radius:999px;border:1px solid var(--line);background:var(--surf);font-size:13px;font-weight:600}
+.chips button:hover{background:var(--surf3)}
+.chips button.on{background:var(--accent);color:#fff;border-color:transparent}
+.bound{font-size:12px;color:var(--text3);text-align:center}
+.sealbtn{width:100%;margin-top:14px}
+.rules{margin:12px 0 0;padding-left:18px;font-size:12px;color:var(--text3)}
+.rules li{margin:3px 0}
+.optrow{display:flex;align-items:center;gap:12px;padding:12px 16px}
+.optrow .t{flex:1}
+.optrow small{display:block;font-size:12px;color:var(--text3)}
+.cal-h{display:flex;align-items:center;justify-content:space-between;padding:4px 6px 6px;font-weight:700}
+.cal{display:grid;grid-template-columns:repeat(7,32px);gap:2px;font-size:12px;text-align:center;padding:0 6px}
+.cal span{color:var(--text3);height:24px;line-height:24px}
+.cal button{height:30px;border:none;background:none;border-radius:6px}
+.cal button:hover{background:var(--surf3);color:var(--text)}
+.cal button.today{color:var(--accent);font-weight:800}
+.cal button.on{background:var(--accent);color:#fff}
+.cal button:disabled{opacity:.3;cursor:default}
+.spinrow{display:flex;align-items:center;gap:8px;justify-content:center;margin-top:8px;padding:8px 0 4px;border-top:1px solid var(--line)}
+.spinner{display:flex;align-items:center;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--surf)}
+.spinner span{width:40px;text-align:center;font:700 15px var(--mono)}
+.spinner .arr{display:flex;flex-direction:column;border-left:1px solid var(--line)}
+.spinner .arr button{width:22px;height:15px;border:none;background:none;font-size:8px;line-height:1}
+.spinner .arr button:hover{background:var(--surf3)}
+.menu .cal button:hover{background:var(--surf3);color:var(--text)}
+
+/* 封存 */
+.seal{position:absolute;inset:0;z-index:88;display:none}
+.seal.on{display:block}
+.seal canvas{position:absolute;left:50%;top:50%;width:520px;height:340px;margin:-150px 0 0 -260px;transition:opacity .4s}
+.rollup{position:absolute;left:50%;top:110px;width:380px;height:220px;margin-left:-190px;border-radius:12px;padding:16px 20px;border:1px solid var(--foil-line);background:var(--foil),var(--solid);overflow:hidden;
+  transform-origin:50% 50%;transition:transform .7s var(--spline),opacity .4s,top .6s var(--spline)}
+.rollup b{display:block;font-size:17px;margin-bottom:6px}
+.rollup p{margin:0;color:var(--text2);font-size:13px;line-height:1.7}
+.seal.p1 .rollup{transform:scaleY(.06);border-radius:40px}
+.seal.p2 .rollup{transform:scale(.38,.05);top:calc(50% + 12px);opacity:0}
+.seal.rcpt canvas,.seal.rcpt .rollup{display:none}
+.receipt{width:470px}
+.seal:not(.rcpt) .receipt{display:none}
+.seal.rcpt .receipt{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
+.plate{display:flex;justify-content:center;gap:3px;margin:4px auto 16px;padding:10px 14px;width:max-content;border-radius:40px;background:linear-gradient(180deg,#5a6472,#2b3038);box-shadow:inset 0 1px 1px rgba(255,255,255,.25),0 3px 8px rgba(0,0,0,.35)}
+.plate span{font:700 28px var(--mono);width:.8em;text-align:center;color:rgba(255,255,255,.12)}
+.plate span.lit{animation:engrave .35s forwards}
+@keyframes engrave{0%{color:#fff;text-shadow:0 0 12px #ffd2c8,0 0 3px #fff}100%{color:#dfe7ef;text-shadow:0 1px 0 rgba(0,0,0,.6)}}
+
+/* 我的 / 设置 */
+.mehead{display:flex;align-items:center;gap:18px;padding:20px 22px;margin-bottom:18px}
+.mehead .who b{display:block;font-size:22px;font-weight:800}
+.mehead .who small{color:var(--text3)}
+.mestats{margin-left:auto;display:flex;gap:30px;text-align:center}
+.mestats b{display:block;font:700 26px var(--mono)}
+.mestats span{font-size:12px;color:var(--text3)}
+.lrow{display:flex;align-items:center;gap:14px;min-height:68px;padding:8px 12px 8px 10px;cursor:pointer;transition:background .15s,max-height .35s var(--spline),opacity .3s,padding .35s;max-height:100px;overflow:hidden;outline:none}
+.lrow+.lrow{border-top:1px solid var(--line)}
+.lrow:hover{background:var(--surf3)}
+.lrow:focus{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+.lrow .t{flex:1;min-width:0}
+.lrow .t b{display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.lrow .cp{border:none;background:none;padding:0;font:12px var(--mono);color:var(--text3);letter-spacing:1px}
+.lrow .cp:hover{color:var(--accent)}
+.lrow .st{font-size:12px;white-space:nowrap}
+.lrow .st.ti{color:var(--ti)}.lrow .st.xia{color:var(--xia)}
+.lrow.gone{max-height:0;opacity:0;padding-top:0;padding-bottom:0}
+.lrow .mini{width:78px;height:46px;flex:none}
+.avgrid{display:grid;grid-template-columns:repeat(5,1fr);gap:8px}
+.avpick{border:1px solid transparent;background:none;border-radius:12px;padding:8px 4px;display:flex;flex-direction:column;align-items:center;gap:4px;font-size:12px;color:var(--text2)}
+.avpick .avatar{width:42px;height:42px}
+.avpick:hover{background:var(--surf3)}
+.avpick.on{border-color:var(--accent);color:var(--text);font-weight:700;background:color-mix(in srgb,var(--accent) 12%,transparent)}
+.settings{max-width:760px;margin:0 auto}
+/* TitledPane / Accordion */
+.tp{margin-bottom:12px;overflow:hidden}
+.tp>h4{margin:0;display:flex;align-items:center;gap:10px;padding:12px 16px;font-size:14px;cursor:pointer;background:var(--surf);user-select:none}
+.tp>h4::before{content:"▸";color:var(--text3);transition:transform .2s}
+.tp.open>h4::before{transform:rotate(90deg)}
+.tp .tb{display:grid;grid-template-rows:0fr;transition:grid-template-rows .3s var(--spline)}
+.tp.open .tb{grid-template-rows:1fr}
+.tp .tb>div{overflow:hidden}
+.tp .in{padding:16px 18px;border-top:1px solid var(--line)}
+.tp .ft{display:flex;justify-content:flex-end;gap:8px;margin-top:14px}
+
+/* 关于 */
+.abouthero{display:flex;gap:24px;align-items:center;padding:24px;margin-bottom:24px}
+.abouthero h1{margin:0;font-size:30px;font-weight:800}
+.abouthero .motto{font-size:18px;font-weight:700;color:var(--xia);margin:4px 0 8px}
+.abouthero p{margin:0;color:var(--text2)}
+.stack-h{font-size:19px;font-weight:800;margin:0 0 4px}
+.stack-sub{color:var(--text3);font-size:13px;margin-bottom:10px}
+.live{display:inline-flex;align-items:center;gap:8px;font-size:12px;color:var(--text2);margin-bottom:14px}
+.stacks{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.stackcard{padding:20px 22px}
+.stackcard .en{font-size:11px;font-weight:700;color:var(--text3);letter-spacing:1.5px}
+.stackcard h3{margin:2px 0 8px;font-size:19px;font-weight:800}
+.stackcard h3 small{font-weight:400;font-size:12px;color:var(--text3);margin-left:8px;font-family:var(--mono)}
+.stackcard .lead{font-size:14px;color:var(--text2);margin:0 0 12px;line-height:1.75}
+.stackcard ul{list-style:none;margin:0;padding:0}
+.stackcard li{display:flex;align-items:center;gap:10px;padding:8px 0;border-top:1px solid var(--line)}
+.stackcard li b{display:block;font-size:13px}
+.stackcard li small{font-size:12px;color:var(--text3)}
+.stackcard li em{margin-left:auto;font-style:normal;font-size:11px;color:var(--text3);white-space:nowrap}
+.tic{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;color:#fff;font-size:10px;font-weight:800;flex:none}
+.features{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin-bottom:22px}
+.feature{padding:16px 18px}
+.feature h3{margin:8px 0 2px;font-size:15px}
+.feature p{margin:0;font-size:13px;color:var(--text2)}
+.feature svg{color:var(--ti)}
+.tenets{display:grid;grid-template-columns:1fr 1fr}
+.tenets>div{padding:16px 20px}
+.tenets>div:nth-child(n+3){border-top:1px solid var(--line)}
+.tenets>div:nth-child(odd){border-right:1px solid var(--line)}
+.tenets h3{margin:0 0 4px;font-size:15px}
+.tenets p{margin:0;font-size:13px;color:var(--text2)}
+
+/* 系统菜单 / 托盘菜单（AWT 原生菜单） */
+.sysmenu{position:absolute;z-index:40;min-width:250px;padding:5px;display:none;font-size:13px;border-radius:8px;background:rgba(240,240,242,.9);color:#1d1d1f;backdrop-filter:blur(30px);box-shadow:0 8px 30px rgba(0,0,0,.35),0 0 0 1px rgba(0,0,0,.1)}
+:root[data-theme="dark"] .sysmenu{background:rgba(44,44,48,.92);color:#f2f2f2}
+.desk.linux .sysmenu{border-radius:12px;background:#2b2b2b;color:#fff}
+.sysmenu.on{display:block}
+.sysmenu button,.sysmenu .lbl{display:flex;align-items:center;gap:10px;width:100%;height:26px;border:none;background:none;border-radius:5px;padding:0 10px;text-align:left;color:inherit}
+.desk.win .sysmenu button,.desk.linux .sysmenu button{height:32px}
+.sysmenu button:hover{background:#2f7cf6;color:#fff}
+.desk.win .sysmenu button:hover,.desk.linux .sysmenu button:hover{background:rgba(127,127,127,.22);color:inherit}
+.sysmenu .lbl{opacity:.55;font-size:12px}
+.sysmenu kbd{margin-left:auto;font:12px var(--font);opacity:.6}
+.sysmenu hr{border:none;border-top:1px solid rgba(127,127,127,.3);margin:4px 8px}
+.sysmenu .soon span:last-child{margin-left:auto;font-family:var(--mono);opacity:.7;font-size:12px}
+
+@container (max-width:900px){.create,.detail,.hero{grid-template-columns:1fr}.stats{grid-template-columns:1fr 1fr}.stacks,.tenets{grid-template-columns:1fr}.tenets>div{border-right:none!important}.features{grid-template-columns:1fr 1fr}}
+@container (max-width:520px){.grid{grid-template-columns:1fr}.features{grid-template-columns:1fr}.mehead{flex-wrap:wrap}.mestats{margin-left:0;width:100%;justify-content:space-around}.cell input{width:36px;height:48px}.hero h2{font-size:32px}.form{grid-template-columns:1fr}.form label{text-align:left}.form small{grid-column:1}}
+
+/* 原型说明 */
+.demo{max-width:1280px;margin:14px auto 0;display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.demo .k{font-size:12px;color:var(--text3);margin-right:4px}
+.notes{max-width:1280px;margin:14px auto 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(380px,1fr));gap:12px}
+.note{background:var(--surf2);border:1px solid var(--line);border-radius:14px;padding:14px 18px}
+.note h3{margin:0 0 6px;font-size:14px}
+.note ul{margin:0;padding-left:18px;color:var(--text2);font-size:13px}
+.note li{margin:4px 0}
+.note code{font:12px var(--mono);background:var(--surf3);padding:0 4px;border-radius:4px}
+body.reduce *{transition-duration:.01ms!important}
+</style>
+</head>
+<body>
+<div class="deck">
+  <div><h1>旋光 · JavaFX 视觉方案</h1><p>HelloTime Pro 的 JavaFX 桌面端：场景图 + CSS + 真 3D。封存的胶囊是一枚旋紧的钛金属胶囊，到期旋开，霞光涌出。</p></div>
+  <span class="sp"></span>
+  <div class="seg-deck" id="platSeg"><button data-p="mac" class="on">macOS</button><button data-p="win">Windows</button><button data-p="linux">Linux</button></div>
+  <button class="dpill" id="themeDeck">外观：深色</button>
+  <button class="dpill" id="narrowBtn" aria-pressed="false">窄窗口</button>
+  <button class="dpill" id="authBtn">演示：已登录</button>
+  <button class="dpill" id="onlineBtn">演示：后端在线</button>
+  <button class="dpill" id="reduceBtn" aria-pressed="false">减少动态效果</button>
+</div>
+
+<div class="desk mac" id="desk">
+  <div class="osbar"><span class="act">活动</span><span id="osMenus" style="display:flex"></span><span class="clk" id="osClock"></span><div class="rt"><button class="trayico" id="trayTop"></button></div></div>
+  <div class="taskbar"><button class="tb"><span class="gen" style="background:#4cc2ff"></span></button><button class="tb"><span class="gen" style="background:#ffb900"></span></button>
+    <button class="tb on"><span class="appicon" style="width:24px;height:24px"></span></button>
+    <div class="tray"><button class="trayico" id="trayWin"></button><span class="tclk" id="tbClock"></span></div></div>
+  <div class="sysmenu" id="sysmenu"></div>
+
+  <div class="winwrap"><div class="window" id="win">
+    <div class="ostitle"><div class="lights"><i></i><i></i><i></i></div><span id="osTitle">HelloTime Pro</span><div class="caps"><span>─</span><span>▢</span><span>✕</span></div><div class="gcaps"><span>─</span><span>▢</span><span>✕</span></div></div>
+    <div class="menubar" id="inMenus"></div>
+    <div class="shell">
+    <!-- 左侧导航：VBox 里一组 ToggleButton（ToggleGroup），可收成图标窄栏 -->
+    <aside class="sidenav" id="side">
+      <div class="brand"><button class="iconbtn" id="sideBtn" title="收起 / 展开导航"></button><span class="appicon"></span><span class="lbl">HelloTime Pro</span></div>
+      <nav class="navlist" id="navlist">
+        <button class="nv on" data-go="home" data-tip="首页"><span data-ic="home"></span><span class="lbl">首页</span></button>
+        <button class="nv" data-go="plaza" data-tip="胶囊广场"><span data-ic="plaza"></span><span class="lbl">胶囊广场</span></button>
+        <button class="nv" data-go="create" data-tip="写一枚"><span data-ic="create"></span><span class="lbl">写一枚</span><kbd data-k="N"></kbd></button>
+        <button class="nv" data-go="open" data-tip="开启胶囊"><span data-ic="open"></span><span class="lbl">开启胶囊</span><kbd data-k="O"></kbd></button>
+        <div class="user-only" style="flex-direction:column"><div class="navsec"><span class="lbl">我的</span></div>
+          <button class="nv" data-go="mine" data-tip="我创建的"><span data-ic="pill"></span><span class="lbl">我创建的</span></button>
+          <button class="nv" data-go="favs" data-tip="我收藏的"><span data-ic="heart"></span><span class="lbl">我收藏的</span></button>
+          <button class="nv" data-go="settings" data-tip="账号设置"><span data-ic="user"></span><span class="lbl">账号设置</span><kbd data-k=","></kbd></button></div>
+        <div class="navsec"></div>
+        <button class="nv" data-go="about" data-tip="关于"><span data-ic="info"></span><span class="lbl">关于</span></button>
+      </nav>
+      <div class="sidefoot">
+        <button class="nv" id="themeBtn" data-tip="切换明暗"><span data-ic="moon"></span><span class="lbl">切换明暗</span></button>
+        <div class="user-only"><button class="nv merow" id="meBtn" data-tip=""><span id="meAv"></span><span class="lbl"><span id="meNick"></span><small>traveler@example.com</small></span></button></div>
+        <div class="guest-only"><button class="btn default" data-modal="login" style="width:100%;padding:0 8px" data-tip="登录 / 注册"><span data-ic="user" class="col-only"></span><span class="lbl">登录 / 注册</span></button></div>
+        <button class="nv conn" data-go="about" data-tip="JavaFX × FastAPI" id="connBtn"><span class="dotw"><span class="dot"></span></span><span class="lbl" id="connLbl">JavaFX × FastAPI</span></button>
+      </div>
+    </aside>
+    <div class="tooltip" id="tip"></div>
+    <div class="content" id="content">
+
+      <!-- 首页 -->
+      <section class="screen on" id="s-home"><div class="clamp">
+        <div class="hero">
+          <div style="padding-top:18px">
+            <div class="eyebrow">HELLOTIME PRO · 时间胶囊</div>
+            <h2>把此刻，寄给<em>未来</em>。</h2>
+            <p>写下一段话，选定一个未来的时刻，把它封进胶囊。<br>在那之前，谁也读不到——包括你自己。</p>
+            <div class="cta"><button class="btn default lg" data-go="create">写一枚胶囊</button><button class="btn lg" data-go="plaza">逛逛胶囊广场</button></div>
+            <div class="quick"><div class="k">已有胶囊码？在这里开启</div>
+              <div class="row"><div class="cells sm" id="qcells"></div><button class="btn" id="qGo">开启</button></div>
+              <div class="err-t" id="qMsg"></div></div>
+            <div class="now"><span class="dot"></span>此刻 · <span class="mono" id="nowClock"></span></div>
+          </div>
+          <div class="card herostage" id="heroStage"><div class="cvw"><canvas id="heroCv"></canvas><div class="pedestal"></div></div><div class="slip" id="heroSlip"></div></div>
+        </div>
+        <div class="stats" id="stats"></div>
+        <div class="sechead"><div><h3>广场上的新胶囊</h3><p>最近封存、愿意被看见的几枚。</p></div><span class="sp"></span><button class="btn ghost" data-go="plaza">去胶囊广场 →</button></div>
+        <div class="grid" id="homeGrid"></div>
+      </div></section>
+
+      <!-- 胶囊广场 -->
+      <section class="screen" id="s-plaza"><div class="clamp">
+        <div class="pagehead"><h1>胶囊广场</h1><span class="sp"></span><button class="btn default" data-go="create">我也放一枚</button></div>
+        <p class="lede">这里陈列着愿意被看见的胶囊。封存中的只露出标题与倒计时；时间到了，才会交出里面的话。</p>
+        <div class="toolbar">
+          <div class="tf"><span data-ic="search" style="color:var(--text3)"></span><input id="q" placeholder="搜索标题或昵称…" maxlength="50"><button class="clear" id="qClear">✕</button></div>
+          <span class="sp"></span>
+          <div class="toggles" id="filterBar"><button class="on" data-f="0">全部<small id="fcA"></small></button><button data-f="1">封存中<small id="fcU"></small></button><button data-f="2">已开启<small id="fcO"></small></button></div>
+          <button class="combo" id="sortBtn">最新封存</button>
+        </div>
+        <div class="count" id="plazaCount"></div>
+        <div class="grid" id="grid"></div>
+        <div class="pagination" id="pager"><button>‹</button><button class="on">1</button><button>2</button><button>3</button><button>›</button><span class="bul"><i class="on"></i><i></i><i></i></span></div>
+      </div></section>
+
+      <!-- 详情 -->
+      <section class="screen" id="s-detail"><div class="clamp">
+        <div class="pagehead"><button class="iconbtn" id="backBtn" title="返回"></button><span style="font-size:13px;color:var(--text3)" id="crumb"></span></div>
+        <div class="detail">
+          <div class="card stage" id="stage">
+            <canvas id="stageCv"></canvas><div class="hint">拖动可以转动胶囊</div>
+            <div class="cdwrap"><div class="k">距离开启还有</div><div class="flips">
+              <div class="funit"><div class="fc" id="fD"></div><small>天</small></div><div class="funit"><div class="fc" id="fH"></div><small>时</small></div>
+              <div class="funit"><div class="fc" id="fM"></div><small>分</small></div><div class="funit sec"><div class="fc" id="fS"></div><small>秒</small></div></div>
+              <div class="cdcap" id="cdCap"></div></div>
+            <div class="letter" id="letter"></div>
+            <div class="skip">点击任意处跳过</div>
+          </div>
+          <div class="side">
+            <div style="display:flex;gap:4px" id="dBadges"></div>
+            <h2 id="dTitle"></h2>
+            <div class="who" id="dWho"></div>
+            <div class="card kv">
+              <span class="k"><span data-ic="cal"></span>封存于</span><span class="v" id="dCreated" style="grid-column:2/4"></span>
+              <span class="k"><span data-ic="clock"></span>开启时间</span><span class="v" id="dOpen" style="grid-column:2/4"></span>
+              <span class="k"><span data-ic="hg"></span>沉睡时长</span><span class="v" id="dSpan" style="grid-column:2/4"></span>
+              <span class="k"><span data-ic="open"></span>胶囊码</span><span class="v mono" id="dCode" style="letter-spacing:1.5px"></span><span style="justify-content:flex-end"><button class="btn" id="copyBtn" style="height:30px;padding:0 12px">复制</button></span>
+            </div>
+            <div class="acts2">
+              <button class="btn favbtn" id="favBtn"><span data-ic="heart"></span><span id="favLbl">收藏</span><span id="favN" class="mono"></span><i class="ring"></i></button>
+              <button class="btn default" id="exportBtn"><span data-ic="save"></span>导出胶囊</button>
+            </div>
+            <p class="note-s" id="dNote"></p>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- 开启胶囊 -->
+      <section class="screen" id="s-open"><div class="clamp" style="max-width:640px;text-align:center;padding-top:10px">
+        <div style="width:220px;height:120px;margin:0 auto 8px"><img class="capimg" id="openIcon" alt=""></div>
+        <h1 style="margin:0;font-size:28px;font-weight:800">开启胶囊</h1>
+        <p class="lede" style="margin:6px 0 24px">输入 8 位胶囊码。到了开启时间，就能读到里面的话；还没到，就陪它一起倒数。</p>
+        <div style="display:flex;justify-content:center"><div class="cells" id="cells"></div></div>
+        <div class="err-t" id="oMsg"></div>
+        <div style="margin:14px 0 30px"><button class="btn default lg" id="oGo">开启</button></div>
+        <div class="user-only" style="text-align:left;flex-direction:column"><h3 style="font-size:15px;margin:0 0 8px">我封存过的胶囊</h3><div class="card" id="mySealed"></div></div>
+      </div></section>
+
+      <!-- 写一枚 -->
+      <section class="screen" id="s-create"><div class="clamp">
+        <div class="pagehead"><h1>写一枚胶囊</h1></div>
+        <p class="lede">写给未来的自己，或者某个还没出现的人。合上之后，在开启时间到来之前，没有任何人能读到它。</p>
+        <div class="create">
+          <div>
+            <div class="foil" id="sheet">
+              <input class="ttl" id="cTitle" placeholder="给这枚胶囊起个名字" maxlength="60">
+              <textarea id="cBody" maxlength="5000" placeholder="在这里写下想交给未来的话。&#10;可以是此刻的天气、正在读的书、一个小小的约定，&#10;或者只是一句：嘿，你还好吗？"></textarea>
+              <div class="cnt" id="cCount">0 / 5000</div>
+            </div>
+            <div class="ai-row"><button class="btn" id="aiBtn">✦ AI 代笔</button><span style="font-size:12px;color:var(--text3)" id="aiNote">标题留空时，AI 会顺便起个标题</span></div>
+            <div class="topics"><h4 style="display:flex;margin:0 0 8px;font-size:14px">没有头绪？试试这些<span style="flex:1"></span><button class="btn ghost" id="moreTopics" style="height:24px;padding:0 6px">换一批</button></h4><div class="card" id="topicList"></div></div>
+          </div>
+          <div>
+            <div class="card picker">
+              <h4>选一个开启的时刻</h4>
+              <p class="sub">像拧保险箱的密码盘一样拧它：越往右拧，睡得越久；每到一个整刻度会「咔」地停一下</p>
+              <div class="knobwrap" id="knob" tabindex="0" role="slider" aria-label="开启时间"><div class="pointer"></div><div class="bezel"></div><div class="dial" id="dial"><div class="face"></div></div><div class="cap" id="knobCap"></div></div>
+              <div class="readout"><div class="big">沉睡 <b id="rRel">1 年</b> 后开启</div><div class="exact" id="rAbs"></div></div>
+              <div style="text-align:center"><button class="btn" id="fineBtn" style="height:30px;font-size:13px">微调日期时间 ▾</button></div>
+              <div class="chips" id="presets">
+                <button data-q="1min">1 分钟后</button><button data-q="9am">明早 9 点</button><button data-q="1w">一周后</button>
+                <button data-q="1m">一个月后</button><button data-q="1y" class="on">一年后</button><button data-q="5y">五年后</button><button data-q="10y">十年后</button>
+              </div>
+              <div class="bound">最早 1 分钟后 · 最晚 10 年内</div>
+            </div>
+            <div class="card" style="margin-top:14px"><div class="optrow"><span class="check on" id="plazaSw" role="checkbox"></span><div class="t">发布到胶囊广场<small id="plazaHint">标题与昵称公开展示，内容到时间才可见</small></div></div></div>
+            <button class="btn default lg sealbtn" id="sealBtn">封存胶囊</button>
+            <ul class="rules"><li>封存后会得到一串 8 位胶囊码，它是开启胶囊的凭证，也能分享给别人。</li><li>到开启时间之前，内容对所有人不可见——包括写下它的你。</li><li>封存后，内容和开启时间都不能再修改；可以在「我创建的」里删除。</li></ul>
+          </div>
+        </div>
+      </div></section>
+
+      <!-- 关于 -->
+      <section class="screen" id="s-about"><div class="clamp">
+        <div class="abouthero card"><span class="appicon xl" id="aboutIcon"></span>
+          <div><div style="font-size:12px;color:var(--text3);letter-spacing:1.5px;font-weight:700">ABOUT</div>
+            <h1>HelloTime Pro <span class="badge mono">v2.0</span></h1>
+            <div class="motto">有些话，要等一等再说。</div>
+            <p>一款时间胶囊应用：写下一段话，设定一个未来的时刻，封存之后谁也打不开，直到那一刻到来。你可以把它发布到广场，也可以只把胶囊码交给一个人。</p></div></div>
+        <div class="stack-h">此刻运行的技术栈</div>
+        <div class="stack-sub">导航底部的连接标记和这里展示的内容，都来自后端的健康检查接口——换一个后端，它们会跟着变。</div>
+        <div class="live"><span class="dot"></span><span id="liveTxt">后端在线</span> · <span class="mono">GET /api/v1/health</span></div>
+        <div class="stacks" id="stacks"></div>
+        <div class="sechead" style="margin-top:24px"><h3>它能做什么</h3></div>
+        <div class="features" id="features"></div>
+        <div class="sechead"><div><h3>四条原则</h3><p>这个仓库为什么长成现在的样子。</p></div></div>
+        <div class="tenets card" id="tenets"></div>
+        <p style="font-size:12px;color:var(--text3);margin-top:16px">源码：实现位于仓库的 desktop/javafx 与 backends/ 目录。MIT License，本项目用于教学与研究，不面向生产环境。</p>
+      </div></section>
+
+      <section class="screen" id="s-mine"><div class="clamp" style="max-width:880px"><div class="pagehead"><h1>我创建的</h1></div><div class="mehead card me-h"></div><div class="card" id="mineList"></div>
+        <p style="font-size:12px;color:var(--text3);margin-top:10px">胶囊的内容与开启时间封存后不可修改；你可以随时删除自己写的胶囊，无论它是否已经开启。点胶囊码可以复制。</p></div></section>
+      <section class="screen" id="s-favs"><div class="clamp" style="max-width:880px"><div class="pagehead"><h1>我收藏的</h1></div><div class="mehead card me-h"></div><div class="card" id="favList"></div></div></section>
+
+      <!-- 账号设置：TitledPane + GridPane 表单 -->
+      <section class="screen" id="s-settings"><div class="settings">
+        <div class="pagehead"><h1>账号设置</h1></div>
+        <div class="mehead card me-h"></div>
+        <div class="card tp open"><h4>个人资料</h4><div class="tb"><div><div class="in">
+          <div class="form"><label>邮箱</label><input value="traveler@example.com" disabled style="opacity:.6"><small>邮箱是登录账号，不可修改。</small>
+            <label>昵称</label><input id="nickIn" value="时间旅人" maxlength="20"><small id="nickHint">2–20 个字符，全站唯一。</small>
+            <label style="align-self:start;padding-top:8px">头像</label><div><div class="avgrid" id="avGridS"></div><small style="display:block;font-size:12px;color:var(--text3);margin-top:4px">十选一，不支持上传</small></div></div>
+          <div class="ft"><button class="btn" id="resetProfile">还原</button><button class="btn default" id="saveProfile">保存更改</button></div></div></div></div></div>
+        <div class="card tp"><h4>修改密码</h4><div class="tb"><div><div class="in">
+          <div class="form"><label>当前密码</label><input type="password"><label>新密码</label><input type="password"><small>至少 8 位，同时包含字母和数字</small><label>再输一次</label><input type="password"><small>修改成功后，这个账号在所有设备上的登录都会失效，需要重新登录。</small></div>
+          <div class="ft"><button class="btn default" id="pwdBtn">更新密码</button></div></div></div></div></div>
+        <div class="card tp open"><h4>本机</h4><div class="tb"><div><div class="in">
+          <div class="optrow" style="padding:4px 0"><span class="check on" id="traySw" role="checkbox"></span><div class="t">在<span id="trayWhere">菜单栏</span>显示图标<small id="trayHint"></small></div></div>
+          <div class="optrow" style="padding:10px 0 0"><span data-ic="lock" style="color:var(--ti)"></span><div class="t">登录凭据保存在<small id="credHint"></small></div></div>
+          <div class="optrow" style="padding:10px 0 0"><span data-ic="info" style="color:var(--ti)"></span><div class="t">本机偏好保存在<small id="prefHint"></small></div></div>
+        </div></div></div></div>
+      </div></section>
+    </div>
+    </div>
+
+    <!-- 菜单 -->
+    <div class="menu" id="meMenu"><div class="h" id="meWho"></div><button data-go="settings">账号设置<kbd data-k=","></kbd></button><hr><button id="logoutBtn">退出登录</button></div>
+    <div class="menu" id="sortMenu" style="min-width:160px"></div>
+    <div class="menu" id="rowMenu" style="min-width:200px"><button data-rm="copy">复制胶囊码</button><button data-rm="export">导出胶囊…</button><hr><button data-rm="del" id="rmDel">删除…</button></div>
+    <div class="menu" id="fly" style="padding:8px 4px">
+      <div class="cal-h"><button class="iconbtn" id="calPrev" style="width:28px;height:28px">‹</button><span id="calTitle"></span><button class="iconbtn" id="calNext" style="width:28px;height:28px">›</button></div>
+      <div class="cal" id="cal"></div>
+      <div class="spinrow"><div class="spinner"><span id="hV">09</span><div class="arr"><button id="hUp">▲</button><button id="hDn">▼</button></div></div>:<div class="spinner"><span id="mV">00</span><div class="arr"><button id="mUp">▲</button><button id="mDn">▼</button></div></div></div>
+    </div>
+    <div class="notif" id="notif"><span class="ic">i</span><span id="notifT"></span><button class="x" id="notifX">✕</button></div>
+
+    <div class="scrim" id="scrim"></div>
+    <div class="seal" id="seal">
+      <canvas id="sealCv"></canvas>
+      <div class="rollup" id="rollup"></div>
+      <div class="dialog receipt" id="receipt">
+        <div class="dhead"><span class="gfx" style="background:var(--ti);color:var(--solid)">✓</span><h2>胶囊已封存</h2></div>
+        <div class="dbody"><div style="text-align:center;font-size:12px;color:var(--text3);margin-bottom:6px">胶囊码</div>
+          <div class="plate" id="rCode"></div>
+          <div class="card kv" id="rMeta" style="grid-template-columns:auto 1fr"></div>
+          <p style="font-size:12px;color:var(--text2);margin:12px 0 0;text-align:center" id="rPl"></p></div>
+        <div class="bbar" id="rBar"></div>
+      </div>
+    </div>
+
+    <!-- 对话框（Dialog / Alert，按钮顺序由 ButtonBar 按平台决定） -->
+    <div class="dialog" id="d-login"><div class="dhead"><span class="gfx">♪</span><h2>欢迎回来</h2></div><div class="dbody"><p class="sub">你封存的胶囊，还在等你回来开启。</p>
+      <div class="form"><label>邮箱</label><input value="traveler@example.com"><label>密码</label><input type="password" placeholder="输入密码"><small>忘记密码？当前版本暂不支持找回。</small></div>
+      <p style="font-size:13px;color:var(--text3);margin:12px 0 0">还没有账号？<button class="btn ghost" data-modal="register" style="height:26px;padding:0 4px">注册一个</button></p></div>
+      <div class="bbar" data-bb='[["登录","ok","doLogin"],["取消","cancel"]]'></div></div>
+    <div class="dialog" id="d-register" style="width:540px"><div class="dhead"><span class="gfx">✦</span><h2>领一个身份</h2></div><div class="dbody"><p class="sub">挑一颗星球当头像，然后写下你的第一枚胶囊。</p>
+      <div class="form"><label>邮箱</label><input placeholder="you@example.com"><small>作为登录账号，注册后不可修改。</small><label>昵称</label><input placeholder="2–20 个字符"><small>全站唯一，注册后可以改。</small>
+        <label>密码</label><input type="password" placeholder="设置密码"><small>至少 8 位，同时包含字母和数字</small><label style="align-self:start;padding-top:8px">头像</label><div><div class="avgrid" id="avGridR"></div><small style="display:block;font-size:12px;color:var(--text3)">十选一，不支持上传</small></div></div>
+      <p style="font-size:13px;color:var(--text3);margin:12px 0 0">已经有账号？<button class="btn ghost" data-modal="login" style="height:26px;padding:0 4px">去登录</button></p></div>
+      <div class="bbar" data-bb='[["创建账号，开始写胶囊","ok","doReg"],["取消","cancel"]]'></div></div>
+    <div class="dialog" id="d-export" style="width:500px"><div class="dhead"><span class="gfx" data-ic="save"></span><h2>导出胶囊</h2></div><div class="dbody"><p class="sub">把一枚胶囊存成文件。未开启的胶囊只导出公开信息。</p>
+      <div class="form"><label>胶囊码</label><input class="mono" id="expCode" maxlength="8" style="font-size:18px;letter-spacing:3px"><small id="expSrc" style="color:var(--accent)"></small>
+        <label>格式</label><div class="toggles" id="fmtSeg"><button class="on" data-f="json">JSON</button><button data-f="md">Markdown</button><button data-f="png">卡片图 PNG</button></div><small id="expHint">接口返回的数据原样保存，附导出时间</small></div>
+      <div class="card" id="expWarn" style="display:none;margin-top:14px;background:color-mix(in srgb,#e0a100 14%,transparent);border-color:transparent"><div class="optrow"><span>⚠</span><div class="t">导出会离开写信页，未封存的内容将丢失。</div></div></div>
+      <div class="err-t" id="expRes"></div></div>
+      <div class="bbar" data-bb='[["导出…","ok","expGo"],["取消","cancel"]]'></div></div>
+    <div class="dialog" id="d-del" style="width:420px"><div class="dhead"><span class="gfx warn">!</span><h2>删除这枚胶囊？</h2></div><div class="dbody"><p class="sub" id="delText"></p><p style="color:var(--danger);margin:0;font-size:14px">此操作不可恢复。</p></div>
+      <div class="bbar" data-bb='[["删除","ok","delOk","danger"],["再想想","cancel"]]'></div></div>
+    <div class="dialog" id="d-need" style="width:420px"><div class="dhead"><span class="gfx">i</span><h2 id="needT">登录后才能写胶囊</h2></div><div class="dbody"><p class="sub" id="needX"></p></div>
+      <div class="bbar" data-bb='[["去登录","ok","needGo"],["再逛逛","cancel"]]'></div></div>
+  </div></div>
+</div>
+
+<div class="demo" id="demo"></div>
+<div class="notes" id="notes"></div>
+
+<script>
+const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
+const NOW=()=>Date.now(),MIN=6e4,HOUR=36e5,DAY=864e5;
+const IC={home:'<path d="M4 11l8-7 8 7v9H4z"/><path d="M10 20v-5h4v5"/>',plaza:'<rect x="4" y="4" width="7" height="7" rx="2"/><rect x="13" y="4" width="7" height="7" rx="2"/><rect x="4" y="13" width="7" height="7" rx="2"/><rect x="13" y="13" width="7" height="7" rx="2"/>',
+ create:'<path d="M5 19l3.5-.8 9.8-9.8a2 2 0 0 0-2.8-2.8L5.8 15.5 5 19z"/>',open:'<circle cx="8" cy="12" r="4"/><path d="M12 12h8M17 12v3M20 12v2"/>',
+ heart:'<path d="M12 20s-7.5-4.6-7.5-10A4.3 4.3 0 0 1 12 7.4 4.3 4.3 0 0 1 19.5 10c0 5.4-7.5 10-7.5 10z"/>',info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>',
+ menu:'<path d="M5 7h14M5 12h14M5 17h14"/>',back:'<path d="M15 5l-7 7 7 7"/>',search:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>',moon:'<path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z"/>',
+ save:'<path d="M12 3v12M7 10l5 5 5-5M5 19h14"/>',trash:'<path d="M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13"/>',cal:'<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',clock:'<circle cx="12" cy="13" r="7"/><path d="M12 9v4l3 2M9 3h6"/>',
+ hg:'<path d="M6 3h12M6 21h12M7 3c0 5 10 5 10 9s-10 4-10 9M17 3c0 5-10 5-10 9"/>',lock:'<rect x="5" y="10" width="14" height="10" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/>',offline:'<path d="M3 9a14 14 0 0 1 18 0M6.5 12.5a9 9 0 0 1 11 0M10 16a4 4 0 0 1 4 0M4 4l16 16"/>',find:'<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5M8.5 11h5"/>',user:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',pill:'<rect x="3" y="8" width="18" height="8" rx="4"/><path d="M12 8v8"/>'};
+const ic=n=>`<svg class="i" viewBox="0 0 24 24">${IC[n]}</svg>`;
+$$('[data-ic]').forEach(e=>e.insertAdjacentHTML('afterbegin',ic(e.dataset.ic)));
+$('#backBtn').innerHTML=ic('back');$('#sideBtn').innerHTML=ic('menu');
+const AVS=[['neo','新生','#4a7c59'],['specter','幽影','#6a6a8c'],['glyph','符文','#2f607f'],['pulse','心跳','#b24a5c'],['circuit','电路','#3b7c76'],['nova','新星','#b07f24'],['oracle','神谕','#444f92'],['drift','漂流','#66757f'],['echo','回声','#a3613a'],['void','深渊','#3a3944']];
+const AV=Object.fromEntries(AVS.map(a=>[a[0],a[2]]));
+const avatar=(id,s='')=>`<span class="avatar ${s}" style="--c:${AV[id]};--svg:url(../../../spec/avatars/v2/${id}.svg)"></span>`;
+const addYears=(d,n)=>{const x=new Date(d),m=x.getMonth();x.setFullYear(x.getFullYear()+n);if(x.getMonth()!==m)x.setDate(0);return x};
+const me={nick:'时间旅人',av:'glyph'};let loggedIn=true,online=true;
+const t0=NOW();
+const caps=[
+ {code:'Q7RM2XKD',title:'如果你还在做这份工作',who:'时间旅人',av:'glyph',open:t0+2*HOUR+14*MIN,created:t0-300*DAY,fav:57,text:'谢谢你没有辞职，或者谢谢你辞职了。\n不管是哪一个，那都是你认真想过的结果。\n今晚早点睡。'},
+ {code:'H3NW8PLA',title:'毕业那天的天台',who:'林间',av:'neo',open:t0-480*DAY,created:t0-1800*DAY,fav:342,text:'那天风很大，我们把名字写在了水箱背面。\n你说十年后再上来看，我说那时候这栋楼可能都拆了。\n现在打开这封信的你，还记得谁站在最左边吗？\n记得的话，给她打个电话吧。'},
+ {code:'Z9TC4MEV',title:'给十年后的自己',who:'星野',av:'nova',open:addYears(t0,9).getTime()+40*DAY,created:t0-200*DAY,fav:128},
+ {code:'B6KD1QWS',title:'第一次独自旅行前夜',who:'时间旅人',av:'glyph',open:t0+213*DAY,created:t0-20*DAY,fav:31},
+ {code:'R2PX7HNA',title:'疫情第三年的冬天',who:'回声',av:'echo',open:t0-700*DAY,created:t0-1500*DAY,fav:206,text:'楼下的便利店换了第三个店员。\n我学会了做红烧肉，也学会了一个人看完一整季的剧。\n如果你已经忘了那段日子，那很好。\n如果还记得，也很好。'},
+ {code:'M8VE3JTL',title:'女儿三岁的第一封信',who:'潮汐',av:'circuit',open:addYears(t0,10).getTime()-3*DAY,created:t0-2*DAY,fav:88},
+ {code:'K4FA9SZU',title:'凌晨四点的代码',who:'脉冲',av:'pulse',open:t0-30*DAY,created:t0-400*DAY,fav:73,text:'这个 bug 修了三天，原因是时区。\n永远是时区。\n未来的我，你现在还在写代码吗？'},
+ {code:'W5YN6GCR',title:'搬家之前',who:'漂流',av:'drift',open:t0+41*DAY+5*HOUR,created:t0-60*DAY,fav:12},
+ {code:'P5GH2NRT',title:'给妈妈的生日信',who:'时间旅人',av:'glyph',open:t0+150*DAY,created:t0-15*DAY,fav:0,plaza:false},
+ {code:'J2WQ9KLE',title:'辞职信草稿',who:'时间旅人',av:'glyph',open:t0-90*DAY,created:t0-200*DAY,fav:0,plaza:false,text:'最后还是没有交。'},
+ {code:'F6NA3TYU',title:'第一次跑完半马',who:'时间旅人',av:'glyph',open:t0-12*DAY,created:t0-100*DAY,fav:14,text:'第 18 公里的时候想放弃，\n路边有个小孩举着「你是最棒的」的牌子。\n于是又跑了 3 公里。'},
+ {code:'T1LQ8DBX',title:'写给 2026 年末的自己',who:'神谕',av:'oracle',open:t0-3*DAY,created:t0-365*DAY,fav:19,text:'今年你说要做的事情，做完了几件？\n没做完也没关系，至少你还记得写这封信。'},
+];
+const favSet=new Set(['H3NW8PLA','Z9TC4MEV','K4FA9SZU']);
+const isOpen=c=>c.open<=NOW(),inPlaza=c=>c.plaza!==false,mine=()=>caps.filter(c=>c.who===me.nick);
+function span(ms){ms=Math.max(0,ms);const m=Math.round(ms/MIN);if(m<1)return'不到 1 分钟';if(m<60)return m+' 分钟';
+  if(m<1440){const h=Math.floor(m/60),r=m%60;return r&&h<6?`${h} 小时 ${r} 分`:Math.round(m/60)+' 小时'}
+  const d=Math.round(m/1440);if(d<60)return d+' 天';if(d<360)return Math.round(d/30.44)+' 个月';
+  let y=Math.floor(d/365.25),mo=Math.round((d-y*365.25)/30.44);if(mo>=12){y++;mo=0}return mo?`${y} 年 ${mo} 个月`:`${y} 年`}
+function cdShort(t){const s=Math.max(0,Math.floor((t-NOW())/1000)),d=Math.floor(s/86400),h=Math.floor(s%86400/3600),m=Math.floor(s%3600/60);
+  if(d>=365)return span(t-NOW());if(d>0)return `${d} 天 ${h} 小时`;if(h>0)return `${h} 小时 ${m} 分`;return `${m} 分 ${String(s%60).padStart(2,'0')} 秒`}
+const p2=n=>String(n).padStart(2,'0'),WK='日一二三四五六';
+const fmtD=t=>{const d=new Date(t);return `${d.getFullYear()}.${p2(d.getMonth()+1)}.${p2(d.getDate())}`};
+const full=t=>{const d=new Date(t);return `${d.getFullYear()}年${d.getMonth()+1}月${d.getDate()}日 星期${WK[d.getDay()]} ${p2(d.getHours())}:${p2(d.getMinutes())}`};
+const reduced=()=>document.body.classList.contains('reduce');
+const prog=c=>Math.min(1,Math.max(0,(NOW()-c.created)/(c.open-c.created)));
+let notifH;function notify(t){$('#notifT').textContent=t;$('#notif').classList.add('on');clearTimeout(notifH);notifH=setTimeout(()=>$('#notif').classList.remove('on'),3000)}
+$('#notifX').onclick=()=>$('#notif').classList.remove('on');
+const heart=f=>`<svg viewBox="0 0 24 24" ${f?'style="fill:var(--xia);stroke:var(--xia)"':'fill="none" stroke="currentColor"'} stroke-width="2">${IC.heart}</svg>`;
+const bOpen=c=>isOpen(c)?'<span class="badge xia">已开启</span>':'<span class="badge ti">封存中</span>';
+const bPlaza=c=>inPlaza(c)?'<span class="badge">广场公开</span>':'<span class="badge">仅凭码可见</span>';
+
+/* ── 3D 胶囊（WebGL 光线步进，近似 JavaFX SubScene + PhongMaterial + PointLight） ── */
+const VS='attribute vec2 a;void main(){gl_Position=vec4(a,0.,1.);}';
+const FS=`precision highp float;
+uniform vec2 uRes;uniform float uYaw,uPitch,uSpin,uP,uOpen,uTwist,uNear,uZoom,uBoost,uLight;uniform vec3 uMetal,uCool,uWarm;
+const float L=.95,R=.44,G=.014,PI=3.14159265;
+float dRing,dScroll,gAng;
+mat3 rX(float a){float c=cos(a),s=sin(a);return mat3(1.,0.,0.,0.,c,s,0.,-s,c);}
+mat3 rY(float a){float c=cos(a),s=sin(a);return mat3(c,0.,-s,0.,1.,0.,s,0.,c);}
+float sdCap(vec3 p){p.x-=clamp(p.x,-L,L);return length(p)-R;}
+vec3 obj(vec3 p){return rX(uSpin)*(rX(-uPitch)*(rY(-uYaw)*p))/uZoom;}
+vec2 map(vec3 p){vec3 q=obj(p);float sep=uOpen*.66;
+  vec3 a=rX(uTwist)*(q+vec3(sep,0.,0.)),b=rX(-uTwist)*(q-vec3(sep,0.,0.));
+  float dl=max(sdCap(a),a.x+G),dr=max(sdCap(b),-b.x+G);
+  dRing=length(vec2(q.x,length(q.yz)-R*.985))-.034+uOpen*3.;gAng=atan(q.y,q.z)/(2.*PI)+.5;
+  float sl=.8*clamp(uOpen*1.6-.2,0.,1.);dScroll=uOpen>.08?max(length(q.yz)-.17,abs(q.x)-sl):9.;
+  vec2 r=vec2(dl,1.);if(dr<r.x)r=vec2(dr,2.);if(dRing<r.x)r=vec2(dRing,3.);if(dScroll<r.x)r=vec2(dScroll,4.);r.x*=uZoom;return r;}
+vec3 nrm(vec3 p){vec2 e=vec2(.0015,0.);return normalize(vec3(map(p+e.xyy).x-map(p-e.xyy).x,map(p+e.yxy).x-map(p-e.yxy).x,map(p+e.yyx).x-map(p-e.yyx).x));}
+void main(){vec2 uv=(gl_FragCoord.xy-.5*uRes)/uRes.y;vec3 ro=vec3(0.,0.,3.4),rd=normalize(vec3(uv,-1.75));
+  float t=0.;vec2 m=vec2(9.,0.);float gR=0.,gS=0.;vec3 ringC=mix(uCool,uWarm,uNear);
+  for(int i=0;i<96;i++){vec3 p=ro+rd*t;m=map(p);
+    gR+=step(gAng,uP)*.010/(1.+dRing*dRing*700.);gS+=uOpen*.016/(1.+dScroll*dScroll*120.);
+    if(m.x<.001||t>8.)break;t+=m.x;}
+  vec3 glow=gR*ringC*uBoost+gS*uWarm*1.6;
+  if(m.x<.002&&t<8.){vec3 p=ro+rd*t,n=nrm(p),v=-rd,q=obj(p);vec3 col;
+    vec3 l=normalize(vec3(-.45,.75,.6));float dif=max(dot(n,l),0.);vec3 r=reflect(rd,n);
+    float spec=pow(max(dot(reflect(-l,n),v),0.),70.);float fres=pow(1.-max(dot(n,v),0.),3.);
+    if(m.y<2.5){float sep=uOpen*.66;vec3 lc=m.y<1.5?rX(uTwist)*(q+vec3(sep,0.,0.)):rX(-uTwist)*(q-vec3(sep,0.,0.));
+      float ang=atan(lc.y,lc.z);float ax=abs(lc.x);
+      float gr=(ax<L*.92&&ax>.1)?smoothstep(.44,.5,abs(fract(ang/(2.*PI)*12.)-.5)):0.;
+      float cg=1.-smoothstep(0.,.014,abs(ax-.62));
+      vec3 env=mix(vec3(.05,.06,.08)*uLight,vec3(.92,.95,1.),smoothstep(-.15,.95,r.y))+1.3*exp(-pow((r.y-.32)*7.,2.))*vec3(1.);
+      col=uMetal*(.16+.42*dif)+uMetal*env*.62+vec3(spec)*.9+fres*.3*ringC;
+      col*=1.-.32*gr-.38*cg;}
+    else if(m.y<3.5){float lit=step(gAng,uP);col=mix(vec3(.04,.045,.05),ringC*1.7,lit)+vec3(spec)*.4;}
+    else{col=vec3(1.,.92,.85)*(.45+.5*dif)+uWarm*.55;}
+    gl_FragColor=vec4(col+glow,1.);}
+  else{float a=clamp(max(glow.r,max(glow.g,glow.b)),0.,1.);gl_FragColor=vec4(min(glow,vec3(a)),a);}}`;
+class Cap3D{constructor(cv,{preserve=false}={}){this.cv=cv;const gl=this.gl=cv.getContext('webgl',{premultipliedAlpha:true,alpha:true,preserveDrawingBuffer:preserve,antialias:true});if(!gl)return;
+  const sh=(t,s)=>{const o=gl.createShader(t);gl.shaderSource(o,s);gl.compileShader(o);if(!gl.getShaderParameter(o,gl.COMPILE_STATUS))console.error(gl.getShaderInfoLog(o));return o};
+  const pr=this.pr=gl.createProgram();gl.attachShader(pr,sh(gl.VERTEX_SHADER,VS));gl.attachShader(pr,sh(gl.FRAGMENT_SHADER,FS));gl.linkProgram(pr);gl.useProgram(pr);
+  const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array([-1,-1,3,-1,-1,3]),gl.STATIC_DRAW);
+  const a=gl.getAttribLocation(pr,'a');gl.enableVertexAttribArray(a);gl.vertexAttribPointer(a,2,gl.FLOAT,false,0,0);
+  this.u={};['uRes','uYaw','uPitch','uSpin','uP','uOpen','uTwist','uNear','uZoom','uBoost','uLight','uMetal','uCool','uWarm'].forEach(k=>this.u[k]=gl.getUniformLocation(pr,k))}
+  render(s,w,h){const gl=this.gl;if(!gl)return;const d=Math.min(2,devicePixelRatio||1);w=w||this.cv.clientWidth;h=h||this.cv.clientHeight;if(!w||!h)return;s={...s,zoom:Math.min(s.zoom||1,w/h*.68)};
+    const W=Math.round(w*d),H=Math.round(h*d);if(this.cv.width!==W||this.cv.height!==H){this.cv.width=W;this.cv.height=H}
+    gl.viewport(0,0,W,H);gl.clearColor(0,0,0,0);gl.clear(gl.COLOR_BUFFER_BIT);const u=this.u;
+    gl.uniform2f(u.uRes,W,H);gl.uniform1f(u.uYaw,s.yaw||0);gl.uniform1f(u.uPitch,s.pitch||0);gl.uniform1f(u.uSpin,s.spin||0);gl.uniform1f(u.uP,s.p||0);gl.uniform1f(u.uOpen,s.open||0);
+    gl.uniform1f(u.uTwist,s.twist||0);gl.uniform1f(u.uNear,s.near||0);gl.uniform1f(u.uZoom,s.zoom||1);gl.uniform1f(u.uBoost,s.boost??1);gl.uniform1f(u.uLight,dark?1:3);
+    gl.uniform3fv(u.uMetal,dark?[.6,.67,.75]:[.62,.68,.76]);gl.uniform3fv(u.uCool,[.68,.86,1]);gl.uniform3fv(u.uWarm,[1,.5,.42]);gl.drawArrays(gl.TRIANGLES,0,3)}}
+/* 卡片与行首的胶囊是快照：同一个 3D 场景 snapshot 成图（Node.snapshot），不必每张卡一个 SubScene */
+const offCv=document.createElement('canvas');const offR=new Cap3D(offCv,{preserve:true});let snapCache={};
+function snapKey(c){const o=isOpen(c);return o?'o':((c.open-NOW()<3*HOUR)?'n':'s')+Math.round(prog(c)*12)}
+function snapFor(key){if(snapCache[key])return snapCache[key];const o=key==='o',near=key[0]==='n',p=o?1:+key.slice(1)/12;
+  offR.render({yaw:.38,pitch:.42,spin:.4,p,open:o?.55:0,twist:o?.9:0,near:near||o?1:0,zoom:.62,boost:near?1.6:1},320,170);return snapCache[key]=offCv.toDataURL()}
+const snapImg=c=>`<img class="capimg" src="${snapFor(snapKey(c))}" alt="">`;
+function iconSnap(){offR.render({yaw:.3,pitch:.5,spin:.4,p:.62,zoom:.82},200,200);return offCv.toDataURL()}
+$$('#trayTop,#trayWin').forEach(b=>b.innerHTML='<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="1.5" y="5" width="13" height="6" rx="3"/><path d="M8 5v6"/></svg>');
+const loops=new Map();let lastT=performance.now();
+function frame(ts){const dt=Math.min(50,ts-lastT);lastT=ts;loops.forEach(f=>f(dt,ts));requestAnimationFrame(frame)}
+requestAnimationFrame(frame);
+
+/* ── 平台：系统菜单栏 / 窗内菜单、快捷键、对话框按钮顺序（ButtonBar） ── */
+let plat='mac';
+const K=k=>plat==='mac'?'⌘'+k:'Ctrl+'+k;
+const MENUS=[['胶囊',[['写一枚','N','go:create'],['开启胶囊','O','go:open'],['导出胶囊…','E','export']]],['视图',[['切换明暗','','theme']]],['帮助',[['关于 HelloTime Pro','','go:about']]]];
+const PLAT={mac:{tray:'菜单栏',trayHint:'macOS 菜单栏右侧（java.awt.SystemTray）：连接状态、即将开启的胶囊和快捷入口。',cred:'macOS 钥匙串（java-keyring）',pref:'java.util.prefs → ~/Library/Preferences 下的 plist',dl:'~/Downloads'},
+ win:{tray:'通知区域',trayHint:'任务栏右侧通知区域（java.awt.SystemTray）：连接状态、即将开启的胶囊和快捷入口。',cred:'Windows 凭据管理器（java-keyring）',pref:'java.util.prefs → 注册表 HKCU\\Software\\JavaSoft\\Prefs',dl:'C:\\Users\\你\\Downloads'},
+ linux:{tray:'系统托盘',trayHint:'顶栏右侧（java.awt.SystemTray，经 XEmbed / AppIndicator）：没有托盘宿主时不显示图标。',cred:'Secret Service · GNOME 密钥环 / KWallet（java-keyring）',pref:'java.util.prefs → ~/.java/.userPrefs',dl:'~/下载'}};
+const ACC={mac:'#0a84ff',win:'#0078d4',linux:'#3584e4'};
+function renderMenus(){const mk=MENUS.map(([n],i)=>`<button class="mi" data-menu="${i}">${n}</button>`).join('');
+  $('#osMenus').innerHTML=plat==='mac'?`<button class="mi app" data-menu="app">HelloTime Pro</button>`+mk:'';$('#inMenus').innerHTML=plat==='mac'?'':mk;
+  $$('[data-k]').forEach(e=>e.textContent=K(e.dataset.k))}
+/* ButtonBar：Windows 把「确定」放在「取消」前；macOS / Linux 把「取消」放前面、默认按钮在最右 */
+function renderBars(){$$('[data-bb]').forEach(bb=>{const items=JSON.parse(bb.dataset.bb),ok=items.find(x=>x[1]==='ok'),cc=items.find(x=>x[1]==='cancel');
+  const okB=`<button class="btn ${ok[3]||'default'}" id="${ok[2]}">${ok[0]}</button>`,ccB=`<button class="btn" data-close>${cc[0]}</button>`;bb.innerHTML=plat==='win'?okB+ccB:ccB+okB});bindBars()}
+function openSysMenu(btn,items){const m=$('#sysmenu'),d=$('#desk').getBoundingClientRect(),r=btn.getBoundingClientRect();m.innerHTML=items;m.classList.add('on');$$('.mi').forEach(x=>x.classList.toggle('on',x===btn));
+  const up=btn.closest('.taskbar');m.style.left=Math.max(6,Math.min(r.left-d.left,d.width-m.offsetWidth-8))+'px';m.style.top=(up?r.top-d.top-m.offsetHeight-8:r.bottom-d.top+2)+'px'}
+const itemHTML=([t,k,a])=>`<button data-sys="${a}">${t}${k?`<kbd>${K(k)}</kbd>`:''}</button>`;
+document.addEventListener('click',e=>{const b=e.target.closest('[data-menu]');if(!b)return;e.stopPropagation();
+  if($('#sysmenu').classList.contains('on')&&b.classList.contains('on')){closeSys();return}
+  const items=b.dataset.menu==='app'?[['关于 HelloTime Pro','','go:about'],['设置…',',','go:settings'],null,['退出 HelloTime Pro','Q','quit']]:MENUS[+b.dataset.menu][1];
+  openSysMenu(b,items.map(x=>x?itemHTML(x):'<hr>').join(''))},true);
+function closeSys(){$('#sysmenu').classList.remove('on');$$('.mi,.trayico').forEach(x=>x.classList.remove('on'))}
+$('#sysmenu').addEventListener('click',e=>{const b=e.target.closest('[data-sys]');if(b)runAct(b.dataset.sys);const s=e.target.closest('.soon');if(s)openDetail(s.dataset.code);closeSys()});
+function runAct(a){if(a.startsWith('go:'))return go(a.slice(3));({export:openExport,theme:toggleTheme,quit:()=>notify('（原型）退出：托盘图标开着时关窗只隐藏（Platform.setImplicitExit(false)），菜单里的「退出」才结束')})[a]?.()}
+function trayMenu(btn){const soon=caps.filter(c=>(c.who===me.nick||favSet.has(c.code))&&!isOpen(c)).sort((a,b)=>a.open-b.open).slice(0,3);
+  openSysMenu(btn,`<div class="lbl"><span class="dot" style="width:7px;height:7px"></span>${online?'后端在线 · FastAPI':'后端离线'}</div><hr>
+   ${loggedIn?`<div class="lbl">即将开启（我创建的 · 我收藏的）</div>${soon.map(c=>`<button class="soon" data-code="${c.code}"><span>${c.title}</span><span class="cdl" data-open="${c.open}">${cdShort(c.open)}</span></button>`).join('')}<hr>`:''}
+   ${itemHTML(['写一枚…','N','go:create'])}${itemHTML(['开启胶囊…','O','go:open'])}${itemHTML(['导出胶囊…','E','export'])}<hr><button>打开主窗口</button><button data-sys="quit">退出 HelloTime Pro</button>`);btn.classList.add('on')}
+$$('.trayico').forEach(b=>b.onclick=e=>{e.stopPropagation();if($('#sysmenu').classList.contains('on')&&b.classList.contains('on')){closeSys();return}trayMenu(b)});
+function applyPlat(){$('#desk').className='desk '+plat;$$('#platSeg button').forEach(b=>b.classList.toggle('on',b.dataset.p===plat));closeSys();renderMenus();renderBars();
+  document.documentElement.style.setProperty('--accent',ACC[plat]);const P=PLAT[plat];$('#trayWhere').textContent=P.tray;$('#trayHint').textContent=P.trayHint;$('#credHint').textContent=P.cred;$('#prefHint').textContent=P.pref;
+  $('#trayTop').style.display=plat==='win'?'none':'';renderNotes()}
+$('#platSeg').onclick=e=>{const b=e.target.closest('button');if(b){plat=b.dataset.p;applyPlat()}};
+
+/* ── 外观：Platform.getPreferences().getColorScheme()，切换样式表 ── */
+let dark=!matchMedia('(prefers-color-scheme: light)').matches;
+function applyTheme(){document.documentElement.dataset.theme=dark?'dark':'light';$('#themeDeck').textContent='外观：'+(dark?'深色':'浅色');snapCache={};
+  $$('.appicon').forEach(e=>e.innerHTML=`<img src="${iconSnap()}" alt="">`);$('#openIcon').src=snapFor('s6');renderAll();renderKnob()}
+function toggleTheme(){dark=!dark;applyTheme()}
+$('#themeBtn').onclick=toggleTheme;$('#themeDeck').onclick=toggleTheme;
+$('#narrowBtn').onclick=e=>{const on=$('#win').classList.toggle('narrow');e.currentTarget.setAttribute('aria-pressed',on)};
+$('#reduceBtn').onclick=e=>{const on=document.body.classList.toggle('reduce');e.currentTarget.setAttribute('aria-pressed',on)};
+
+/* ── 导航 ── */
+let screen='home',current=null,from='home';
+const TITLES={home:'首页',plaza:'胶囊广场',create:'写一枚',open:'开启胶囊',about:'关于',mine:'我创建的',favs:'我收藏的',settings:'账号设置'};
+const NEED={create:['登录后才能写胶囊','胶囊会存在你的账号下：之后在「我的」里随时能找到它、复制胶囊码，或者删除它。']};
+function go(s){
+  if(!loggedIn&&['create','mine','favs','settings'].includes(s)){NEED[s]?need(...NEED[s]):dlg('login');return}
+  if(s!=='detail')from=s;screen=s;opening=null;
+  $$('.screen').forEach(e=>e.classList.toggle('on',e.id==='s-'+s));
+  const key=s==='detail'?from:s;$$('#navlist .nv[data-go]').forEach(a=>a.classList.toggle('on',a.dataset.go===key));
+  $('#osTitle').textContent=(s==='detail'&&current?current.title:TITLES[s])+' — HelloTime Pro';
+  closeAll();closeSys();renderDemo();renderNotes();
+  if(['mine','favs','settings'].includes(s))renderMe();
+  if(s==='open')setTimeout(()=>big.ins[0].focus(),50);
+  if(s==='create')setTimeout(renderKnob,30);
+}
+$('#backBtn').onclick=()=>go(from);
+document.addEventListener('click',e=>{
+  if(e.target.closest('[data-menu],.trayico,#sysmenu'))return;
+  const g=e.target.closest('[data-go]');if(g){go(g.dataset.go);return}
+  const m=e.target.closest('[data-modal]');if(m){dlg(m.dataset.modal);return}
+  if(e.target.closest('[data-close]')||e.target.id==='scrim'){closeAll();return}
+  if(!e.target.closest('.menu')&&!e.target.closest('#meBtn,#sortBtn,#fineBtn'))$$('.menu').forEach(p=>p.classList.remove('on'));
+  closeSys()});
+function place(pop,anchor,{right=false,up=false}={}){const w=$('#win').getBoundingClientRect(),r=anchor.getBoundingClientRect();pop.classList.add('on');
+  const pw=pop.offsetWidth,ph=pop.offsetHeight;pop.style.left=Math.max(8,Math.min(right?r.right-w.left-pw:r.left-w.left,w.width-pw-8))+'px';pop.style.top=Math.max(8,Math.min(up?r.top-w.top-ph-6:r.bottom-w.top+6,w.height-ph-8))+'px'}
+function togglePop(id,anchor,opt){const p=$('#'+id),on=p.classList.contains('on');$$('.menu').forEach(x=>x.classList.remove('on'));if(!on)place(p,anchor,opt)}
+$('#meBtn').onclick=()=>togglePop('meMenu',$('#meBtn'),{up:true});
+/* 收起成图标窄栏（状态存 java.util.prefs）；窄栏时悬停出 Tooltip，不拦点击 */
+function toggleSide(){$('#win').classList.toggle('collapsed')}
+$('#sideBtn').onclick=toggleSide;
+$$('#side .nv,#side .btn').forEach(b=>{let h;b.addEventListener('mouseenter',()=>{const w=$('#win');if(!w.classList.contains('collapsed')&&!w.classList.contains('narrow'))return;
+  h=setTimeout(()=>{const t=$('#tip'),r=b.getBoundingClientRect(),wr=w.getBoundingClientRect();t.textContent=b.dataset.tip||b.textContent.trim();t.style.top=(r.top-wr.top+r.height/2-12)+'px';t.classList.add('on')},350)});
+  b.addEventListener('mouseleave',()=>{clearTimeout(h);$('#tip').classList.remove('on')});b.addEventListener('click',()=>$('#tip').classList.remove('on'))});
+function dlg(id){closeAll();$('#scrim').classList.add('on');$('#d-'+id).classList.add('on')}
+function closeAll(){$$('.dialog').forEach(d=>{if(!d.closest('.seal'))d.classList.remove('on')});$$('.menu').forEach(p=>p.classList.remove('on'));if(!$('#seal').classList.contains('on'))$('#scrim').classList.remove('on')}
+function need(t,x){$('#needT').textContent=t;$('#needX').textContent=x;dlg('need')}
+function setAuth(v){loggedIn=v;document.body.classList.toggle('guest',!v);
+  $('#meAv').innerHTML=avatar(me.av,'m');$('#meNick').textContent=me.nick;$('#meBtn').dataset.tip=me.nick;$('#meWho').innerHTML=`<b style="color:var(--text);font-size:13px">${me.nick}</b><br>traveler@example.com`;
+  $('#authBtn').textContent='演示：'+(v?'已登录':'未登录');if(!v&&['mine','favs','settings','create'].includes(screen))go('home');renderAll()}
+$('#authBtn').onclick=()=>setAuth(!loggedIn);
+$('#logoutBtn').onclick=()=>{closeAll();setAuth(false);notify('已退出登录')};
+$('#onlineBtn').onclick=()=>{online=!online;document.body.classList.toggle('offline',!online);$('#onlineBtn').textContent='演示：后端'+(online?'在线':'离线');
+  $('#connLbl').textContent=online?'JavaFX × FastAPI':'JavaFX × 未连接';$('#connBtn').dataset.tip=online?'后端在线 · JavaFX × FastAPI':'后端离线';$('#liveTxt').textContent=online?'后端在线':'后端离线';renderAll()};
+$$('.tp>h4').forEach(h=>h.onclick=()=>h.parentElement.classList.toggle('open'));
+
+/* ── 卡片、首页、广场 ── */
+let filter=0,sortHot=false,heroCap=null;
+function card(c,i,rank){const o=isOpen(c),tag=loggedIn&&c.who===me.nick?'<span class="badge mytag">我</span>':'';
+  return `<div class="ccard card" style="--i:${i}" data-code="${c.code}"><div class="shot">${snapImg(c)}<div class="bdg">${bOpen(c)}${rank?`<span class="badge">热度 No.${rank}</span>`:''}${tag}</div></div>
+    <div class="body"><h3>${c.title}</h3><div class="who">${avatar(c.av,'s')}${c.who}</div>
+    ${o?`<p>${(c.text||'').split('\n').join(' ')}</p>`:`<div style="font-size:13px;color:var(--text2)"><span class="cd cdl" data-open="${c.open}">${cdShort(c.open)}</span> 后开启</div>`}
+    <div class="foot">${o?`<span class="xt">${fmtD(c.open)} 开启</span>`:`<span>封存于 ${fmtD(c.created)}</span>`}<span class="sp"></span><span class="heart">${heart(favSet.has(c.code))}${c.fav}</span></div></div></div>`}
+const statusP=(icn,t,d,btn)=>`<div class="statusp"><div style="color:var(--text3)">${ic(icn).replace('class="i"','class="i" style="width:64px;height:64px;stroke-width:1.2"')}</div><h3>${t}</h3><div>${d}</div>${btn?`<div style="margin-top:16px"><button class="btn">${btn}</button></div>`:''}</div>`;
+function renderPlaza(){
+  const q=$('#q').value.trim(),pz=caps.filter(inPlaza),hit=pz.filter(c=>!q||c.title.includes(q)||c.who.includes(q)),un=hit.filter(c=>!isOpen(c));
+  $('#fcA').textContent=hit.length;$('#fcU').textContent=un.length;$('#fcO').textContent=hit.length-un.length;
+  let list=filter===1?un:filter===2?hit.filter(isOpen):hit;list=[...list].sort(sortHot?(a,b)=>b.fav-a.fav:(a,b)=>b.created-a.created);
+  if(!online){$('#grid').innerHTML=statusP('offline','广场暂时打不开','没能连上后端。请确认服务已启动，或稍后再试。','重试');$('#plazaCount').textContent='';$('#pager').style.display='none'}
+  else{$('#grid').innerHTML=list.map((c,i)=>card(c,i,sortHot&&i<3&&!q?i+1:0)).join('')||statusP('find',`没有找到「${q}」`,'换个关键词试试，标题和昵称都可以搜。');
+    $('#plazaCount').textContent=`共 ${list.length} 枚胶囊${q?` · 关键词「${q}」`:''}`;$('#pager').style.display=list.length?'':'none'}
+  $('#homeGrid').innerHTML=online?[...pz].sort((a,b)=>b.created-a.created).slice(0,3).map((c,i)=>card(c,i,0)).join(''):'';
+  const allUn=pz.filter(c=>!isOpen(c)),far=allUn.reduce((a,c)=>!a||c.open>a.open?c:a,null),f=allUn.reduce((a,c)=>!a||c.fav>a.fav?c:a,null);heroCap=online?f:null;
+  $('#stats').innerHTML=online?[[pz.length,'枚胶囊在广场上'],[allUn.length,'枚正在等待开启'],[pz.length-allUn.length,'枚已经被人读到'],[new Date(far.open).getFullYear(),'年，最远的一枚才会打开']]
+    .map(([n,a])=>`<div class="stat card"><b>${n}</b><span>${a}</span></div>`).join(''):'';
+  $('#heroSlip').innerHTML=heroCap?`<div style="flex:1;min-width:0"><div class="k">广场上最受期待的一枚</div><b>${heroCap.title}</b><span style="font-size:13px;color:var(--text2)"><span class="cd cdl" data-open="${heroCap.open}">${cdShort(heroCap.open)}</span> 后开启</span></div><span style="font-size:13px;color:var(--text2);white-space:nowrap">♥ ${heroCap.fav} 人在等它</span>`:'<div style="color:var(--text3);font-size:13px">后端离线</div>';
+}
+$('#heroStage').onclick=()=>{if(heroCap)openDetail(heroCap.code)};
+const heroR=new Cap3D($('#heroCv'));
+loops.set('hero',(dt,ts)=>{if(screen!=='home')return;const t=reduced()?0:ts/1000;heroR.render({yaw:.35+Math.sin(t*.4)*.35,pitch:.32+Math.sin(t*.3)*.08,spin:t*.35,p:heroCap?prog(heroCap):.5,zoom:.95})});
+$('#q').oninput=renderPlaza;$('#qClear').onclick=()=>{$('#q').value='';renderPlaza()};
+$('#filterBar').onclick=e=>{const b=e.target.closest('button');if(!b)return;$$('#filterBar button').forEach(x=>x.classList.toggle('on',x===b));filter=+b.dataset.f;renderPlaza()};
+const renderSort=()=>$('#sortMenu').innerHTML=`<button data-s="new">${sortHot?'':'✓ '}最新封存</button><button data-s="hot">${sortHot?'✓ ':''}最多收藏</button>`;renderSort();
+$('#sortBtn').onclick=()=>togglePop('sortMenu',$('#sortBtn'));
+$('#sortMenu').onclick=e=>{const b=e.target.closest('button');if(!b)return;sortHot=b.dataset.s==='hot';renderSort();$('#sortBtn').textContent=sortHot?'最多收藏':'最新封存';closeAll();renderPlaza()};
+['#grid','#homeGrid'].forEach(g=>$(g).addEventListener('click',e=>{const c=e.target.closest('.ccard');if(c)openDetail(c.dataset.code)}));
+
+/* ── 翻页数字 ── */
+function flip(el,v){if(el.dataset.v===v)return;const old=el.dataset.v;el.dataset.v=v;
+  if(old===undefined||reduced()){el.innerHTML=`<div class="h up"><span>${v}</span></div><div class="h dn"><span>${v}</span></div>`;return}
+  el.innerHTML=`<div class="h up"><span>${v}</span></div><div class="h dn"><span>${old}</span></div><div class="h fu"><span>${old}</span></div><div class="h fd"><span>${v}</span></div>`;
+  void el.offsetWidth;el.classList.add('go');clearTimeout(el._t);el._t=setTimeout(()=>{el.classList.remove('go');el.innerHTML=`<div class="h up"><span>${v}</span></div><div class="h dn"><span>${v}</span></div>`},600)}
+
+/* ── 8 位码 ── */
+function cells(box,done){box.innerHTML=Array.from({length:8},()=>'<div class="cell"><input maxlength="1" spellcheck="false" autocomplete="off"></div>').join('');
+  const ins=[...box.querySelectorAll('input')],api={ins,set(s){ins.forEach((x,i)=>x.value=s[i]||'')},val:()=>ins.map(x=>x.value).join('').toUpperCase()};
+  ins.forEach((x,i)=>{x.oninput=()=>{x.value=x.value.replace(/[^0-9a-z]/gi,'').slice(-1).toUpperCase();box.classList.remove('err');if(x.value&&i<7)ins[i+1].focus();if(api.val().length===8)done(api.val())};
+    x.onkeydown=e=>{if(e.key==='Backspace'&&!x.value&&i>0){ins[i-1].value='';ins[i-1].focus()}};
+    x.onpaste=e=>{e.preventDefault();const t=(e.clipboardData.getData('text')||'').replace(/[^0-9a-z]/gi,'').toUpperCase().slice(0,8);api.set(t);ins[Math.min(t.length,7)].focus();if(t.length===8)done(t)}});return api}
+function tryCode(box,api,msg,v){const c=caps.find(x=>x.code===v);
+  if(v.length<8){msg.textContent='胶囊码是 8 位大写字母与数字';return}
+  if(!c){box.classList.remove('err');void box.offsetWidth;box.classList.add('err');msg.textContent='没有找到这枚胶囊，请核对胶囊码——留意 O 与 0、I 与 1';return}
+  msg.textContent='';box.classList.add('merge');api.ins.forEach(i=>i.blur());
+  setTimeout(()=>{openDetail(v,{play:isOpen(c)});box.classList.remove('merge');api.set('')},reduced()?100:800)}
+const big=cells($('#cells'),v=>tryCode($('#cells'),big,$('#oMsg'),v));
+const small=cells($('#qcells'),v=>tryCode($('#qcells'),small,$('#qMsg'),v));
+$('#oGo').onclick=()=>tryCode($('#cells'),big,$('#oMsg'),big.val());
+$('#qGo').onclick=()=>tryCode($('#qcells'),small,$('#qMsg'),small.val());
+function renderSealed(){$('#mySealed').innerHTML=mine().slice(0,3).map(c=>`<div class="lrow" data-code="${c.code}"><span class="mini">${snapImg(c)}</span><div class="t"><b>${c.title}</b></div><span class="mono" style="color:var(--text3);font-size:12px;letter-spacing:1px">${c.code}</span>${bOpen(c)}</div>`).join('')}
+$('#mySealed').onclick=e=>{const r=e.target.closest('.lrow');if(r)openDetail(r.dataset.code)};
+
+/* ── 详情：可拖动旋转的 3D 胶囊 + 翻页倒计时 → 旋开 ── */
+const stageR=new Cap3D($('#stageCv'));let opening=null,rot={yaw:.4,pitch:.3,vy:0,vp:0,drag:null},spinA=0;
+function openDetail(code,{play=false}={}){current=caps.find(c=>c.code===code);if(!current)return;
+  $('#dTitle').textContent=current.title;$('#dBadges').innerHTML=bOpen(current)+bPlaza(current);$('#crumb').textContent=TITLES[from]+' › '+current.title;
+  $('#dWho').innerHTML=avatar(current.av)+'来自 <b>'+current.who+'</b>';
+  $('#dCreated').textContent=full(current.created);$('#dOpen').textContent=full(current.open);$('#dSpan').textContent=span(current.open-current.created);$('#dCode').textContent=current.code;
+  $('#favBtn').classList.toggle('on',favSet.has(current.code));$('#favLbl').textContent=favSet.has(current.code)?'已收藏':'收藏';$('#favN').textContent=current.fav;
+  $('#dNote').textContent=inPlaza(current)?'':'这枚胶囊没有发布到广场，只有持有胶囊码的人能读到它。';
+  fillLetter();go('detail');const st=$('#stage');st.className='card stage';$$('.fc').forEach(f=>{delete f.dataset.v});
+  if(isOpen(current)){if(play&&!reduced())runOpen();else showLetter()}else tick()}
+function fillLetter(){const c=current;$('#letter').innerHTML=`<div class="lm"><span>胶囊已开启</span><span class="mono">${c.code}</span></div><h2>${c.title}</h2><div class="from">来自 ${c.who} · 封存于 ${fmtD(c.created)}</div>`+
+  (c.text||'（开启后由后端返回正文）').split('\n').map(l=>`<p class="ln">${l}</p>`).join('')+`<div class="lf ln"><span>时间已经走过 ${span(c.open-c.created)}<br>${fmtD(c.created)} → ${fmtD(c.open)}</span><b>—— ${c.who}</b></div>`}
+function showLetter(){$('#stage').className='card stage done';$$('#letter .ln').forEach(l=>l.classList.add('on'))}
+function tick(){if(screen!=='detail'||!current||opening)return;const st=$('#stage');if(st.classList.contains('done'))return;
+  const left=current.open-NOW();if(left<=0){$('#dBadges').innerHTML=bOpen(current)+bPlaza(current);reduced()?showLetter():runOpen();return}
+  const d=Math.floor(left/DAY),h=Math.floor(left%DAY/HOUR),m=Math.floor(left%HOUR/MIN),s=Math.floor(left%MIN/1000);
+  flip($('#fD'),String(d));flip($('#fH'),p2(h));flip($('#fM'),p2(m));flip($('#fS'),p2(s));st.classList.toggle('near',left<HOUR);
+  $('#cdCap').innerHTML=left<HOUR?`<b>最后 ${Math.ceil(left/MIN)} 分钟</b> · 接缝的光环快要合拢了`:`时间已经走过 <b>${(Math.floor(prog(current)*1000)/10).toFixed(1)}%</b> · 不用刷新——倒计时归零的那一刻，它会自己打开。`}
+const stageP=()=>{const left=current.open-NOW();return left<HOUR?Math.max(prog(current),.94+.06*(1-left/HOUR)):prog(current)};
+const cv=$('#stageCv');
+cv.addEventListener('pointerdown',e=>{if(opening)return;cv.setPointerCapture(e.pointerId);rot.drag={x:e.clientX,y:e.clientY,t:performance.now()}});
+cv.addEventListener('pointermove',e=>{if(!rot.drag)return;const dx=e.clientX-rot.drag.x,dy=e.clientY-rot.drag.y,dt=Math.max(1,performance.now()-rot.drag.t);
+  rot.yaw+=dx*.01;rot.pitch=Math.max(-1.2,Math.min(1.2,rot.pitch+dy*.01));rot.vy=dx*.01/dt*16;rot.vp=dy*.01/dt*16;rot.drag={x:e.clientX,y:e.clientY,t:performance.now()}});
+cv.addEventListener('pointerup',()=>{rot.drag=null});
+loops.set('stage',(dt,ts)=>{if(screen!=='detail'||!current)return;const st=$('#stage');if(st.classList.contains('done'))return;
+  if(opening){opening(ts);return}
+  if(!rot.drag){rot.yaw+=rot.vy;rot.pitch+=rot.vp;rot.vy*=.94;rot.vp*=.94;if(!reduced()&&Math.abs(rot.vy)<.001)rot.yaw+=Math.sin(ts/1600)*.0015}
+  const left=current.open-NOW(),near=left<HOUR?1:0;if(!reduced())spinA+=dt*(near?.0016:.0005);
+  stageR.render({yaw:rot.yaw,pitch:rot.pitch,spin:spinA,p:stageP(),near:left<3*HOUR?1:0,zoom:.92,boost:near?1.3+.5*Math.sin(ts/250):1})});
+function runOpen(){const st=$('#stage');st.className='card stage opening';$$('#letter .ln').forEach(l=>l.classList.remove('on'));
+  const T0=performance.now(),y0=rot.yaw,p0=rot.pitch,ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2,cl=(a,b,t)=>Math.max(0,Math.min(1,(t-a)/(b-a)));
+  opening=ts=>{const t=ts-T0;const a=ease(cl(0,700,t)),tw=ease(cl(600,1500,t)),op=ease(cl(1400,2300,t));
+    rot.yaw=y0+(0-y0)*a;rot.pitch=p0+(.18-p0)*a;
+    stageR.render({yaw:rot.yaw,pitch:rot.pitch,spin:spinA,p:1,near:1,zoom:.92/(1+op*.55),twist:tw*1.7,open:Math.min(.16,tw*.16)+op*.84,boost:1.6+a*1.5});
+    if(t>2300&&!st.classList.contains('unroll')){st.classList.add('unroll');$$('#letter .ln').forEach((l,i)=>setTimeout(()=>l.classList.add('on'),700+i*260))}
+    if(t>3200+$$('#letter .ln').length*260)finishOpen()}}
+function finishOpen(){opening=null;showLetter();snapCache={};renderPlaza()}
+$('#stage').onclick=()=>{if(opening)finishOpen()};
+$('#favBtn').onclick=()=>{if(!loggedIn){need('登录后才能收藏','收藏的胶囊会出现在「我收藏的」里——等它启封的那天，你不会错过。');return}
+  const b=$('#favBtn'),on=!favSet.has(current.code);on?favSet.add(current.code):favSet.delete(current.code);current.fav+=on?1:-1;b.classList.toggle('on',on);
+  $('#favLbl').textContent=on?'已收藏':'收藏';$('#favN').textContent=current.fav;if(on&&!reduced()){b.classList.remove('pop');void b.offsetWidth;b.classList.add('pop')}};
+let lastCopied='';
+$('#copyBtn').onclick=()=>{lastCopied=current.code;notify('已复制胶囊码 '+current.code)};
+$('#exportBtn').onclick=()=>openExport();
+
+/* ── 写一枚：保险箱旋钮（拖动旋转、整刻度「咔」一下停住） ── */
+const LBL=['1 分钟','1 小时','1 天','1 周','1 个月','半年','1 年','3 年','5 年','10 年'],SEG=LBL.length-1,SWEEP=300;
+function anchors(){const n=NOW();return[MIN,HOUR,DAY,7*DAY,30*DAY,182*DAY,addYears(n,1)-n,addYears(n,3)-n,addYears(n,5)-n,addYears(n,10)-n]}
+function posToMs(p){const a=anchors();p=Math.min(1,Math.max(0,p));const i=Math.min(SEG-1,Math.floor(p*SEG)),t=p*SEG-i;return Math.exp(Math.log(a[i])+(Math.log(a[i+1])-Math.log(a[i]))*t)}
+function msToPos(ms){const a=anchors();ms=Math.min(a[SEG],Math.max(a[0],ms));for(let i=0;i<SEG;i++)if(ms<=a[i+1])return(i+(Math.log(ms)-Math.log(a[i]))/(Math.log(a[i+1])-Math.log(a[i])))/SEG;return 1}
+const clampT=t=>Math.min(addYears(NOW(),10).getTime()-300000,Math.max(NOW()+61000,t));
+function roundT(t){const l=t-NOW(),d=new Date(t);if(l<HOUR)d.setSeconds(0,0);else if(l<DAY)d.setMinutes(Math.round(d.getMinutes()/5)*5,0,0);else d.setMinutes(0,0,0);return d.getTime()}
+let openAt=(()=>{const d=new Date();d.setFullYear(d.getFullYear()+1);d.setHours(9,0,0,0);return d.getTime()})(),kP=msToPos(openAt-NOW()),lastDet=-1;
+(()=>{let h='<div class="face"></div>';for(let i=0;i<=SEG*5;i++){const p=i/(SEG*5),a=p*SWEEP;h+=`<div class="mark ${i%5?'minor':''}" data-i="${i%5?'':i/5}" style="transform:rotate(${a}deg)"><i></i>${i%5?'':`<b>${LBL[i/5]}</b>`}</div>`}$('#dial').innerHTML=h})();
+function renderKnob(){const p=kP;$('#dial').style.transform=`rotate(${-p*SWEEP}deg)`;
+  $$('#dial .mark').forEach(m=>{if(m.dataset.i!=='')m.classList.toggle('hit',Math.abs(+m.dataset.i/SEG-p)<.006)});
+  $('#knobCap').innerHTML=`<div><b>${span(openAt-NOW())}</b><br><small>后开启</small></div>`;$('#knob').setAttribute('aria-valuetext',span(openAt-NOW()));
+  $('#rRel').textContent=span(openAt-NOW());$('#rAbs').textContent=full(openAt);if($('#fly').classList.contains('on'))renderCal()}
+function setP(p,{clear=true}={}){p=Math.min(1,Math.max(0,p));const i=Math.round(p*SEG);if(Math.abs(p-i/SEG)<.008){p=i/SEG;if(lastDet!==i){lastDet=i;const k=$('#knob');k.classList.add('click');setTimeout(()=>k.classList.remove('click'),90)}}else if(Math.abs(p-lastDet/SEG)>.02)lastDet=-1;
+  kP=p;openAt=clampT(roundT(NOW()+posToMs(p)));if(clear)$$('#presets button').forEach(b=>b.classList.remove('on'));renderKnob()}
+const knob=$('#knob');let kd=null;
+const angOf=e=>{const r=knob.getBoundingClientRect();return Math.atan2(e.clientY-r.top-r.height/2,e.clientX-r.left-r.width/2)*180/Math.PI};
+knob.addEventListener('pointerdown',e=>{knob.setPointerCapture(e.pointerId);kd={a:angOf(e)}});
+knob.addEventListener('pointermove',e=>{if(!kd)return;const a=angOf(e);let d=a-kd.a;if(d>180)d-=360;if(d<-180)d+=360;kd.a=a;setP(kP-d/SWEEP)});
+knob.addEventListener('pointerup',()=>kd=null);
+knob.addEventListener('wheel',e=>{e.preventDefault();setP(kP+(e.deltaY>0?.008:-.008))},{passive:false});
+knob.addEventListener('keydown',e=>{const p=kP,m={ArrowRight:p+.01,ArrowUp:p+.01,ArrowLeft:p-.01,ArrowDown:p-.01,PageUp:(Math.floor(p*SEG+1e-6)+1)/SEG,PageDown:(Math.ceil(p*SEG-1e-6)-1)/SEG,Home:0,End:1}[e.key];if(m!==undefined){e.preventDefault();setP(m)}});
+$('#presets').onclick=e=>{const b=e.target.closest('button');if(!b)return;const n=new Date();let t;const nine=d=>{d.setHours(9,0,0,0);return d.getTime()};
+  ({'1min':()=>t=NOW()+125000,'9am':()=>{n.setDate(n.getDate()+1);t=nine(n)},'1w':()=>{n.setDate(n.getDate()+7);t=nine(n)},'1m':()=>{n.setMonth(n.getMonth()+1);t=nine(n)},
+    '1y':()=>{n.setFullYear(n.getFullYear()+1);t=nine(n)},'5y':()=>{n.setFullYear(n.getFullYear()+5);t=nine(n)},'10y':()=>{n.setFullYear(n.getFullYear()+10);n.setDate(n.getDate()-1);t=nine(n)}})[b.dataset.q]();
+  const target=clampT(t),fromP=kP,toP=msToPos(target-NOW()),t1=performance.now();$$('#presets button').forEach(x=>x.classList.toggle('on',x===b));
+  if(reduced()){openAt=target;kP=toP;renderKnob();return}
+  /* Timeline + Interpolator.SPLINE：旋钮转到目标刻度 */
+  loops.set('tween',()=>{const k=Math.min(1,(performance.now()-t1)/500),e=k<.5?4*k*k*k:1-Math.pow(-2*k+2,3)/2;kP=fromP+(toP-fromP)*e;openAt=k<1?clampT(roundT(NOW()+posToMs(kP))):target;renderKnob();if(k>=1)loops.delete('tween')})};
+let calView=new Date(openAt);
+function renderCal(){const y=calView.getFullYear(),m=calView.getMonth(),first=new Date(y,m,1).getDay(),days=new Date(y,m+1,0).getDate(),sel=new Date(openAt),lo=NOW()+MIN,hi=addYears(NOW(),10).getTime();
+  $('#calTitle').textContent=`${y}年${m+1}月`;let h='日一二三四五六'.split('').map(x=>`<span>${x}</span>`).join('');for(let i=0;i<first;i++)h+='<span></span>';
+  for(let d=1;d<=days;d++){const on=sel.getFullYear()===y&&sel.getMonth()===m&&sel.getDate()===d,today=new Date().toDateString()===new Date(y,m,d).toDateString();
+    h+=`<button data-d="${d}" class="${on?'on':''} ${today?'today':''}" ${new Date(y,m,d,23,59)<lo||new Date(y,m,d)>hi?'disabled':''}>${d}</button>`}
+  $('#cal').innerHTML=h;$('#hV').textContent=p2(sel.getHours());$('#mV').textContent=p2(sel.getMinutes())}
+const syncP=()=>{kP=msToPos(openAt-NOW());renderKnob()};
+$('#fineBtn').onclick=e=>{e.stopPropagation();calView=new Date(openAt);togglePop('fly',$('#fineBtn'));renderCal()};
+$('#calPrev').onclick=()=>{calView.setMonth(calView.getMonth()-1);renderCal()};$('#calNext').onclick=()=>{calView.setMonth(calView.getMonth()+1);renderCal()};
+$('#cal').onclick=e=>{const b=e.target.closest('button');if(!b||b.disabled)return;const s=new Date(openAt);openAt=clampT(new Date(calView.getFullYear(),calView.getMonth(),+b.dataset.d,s.getHours(),s.getMinutes()).getTime());$$('#presets button').forEach(x=>x.classList.remove('on'));syncP()};
+const bump=(u,d)=>{const s=new Date(openAt);u==='h'?s.setHours(s.getHours()+d):s.setMinutes(s.getMinutes()-s.getMinutes()%5+d*5);openAt=clampT(s.getTime());syncP()};
+$('#hUp').onclick=()=>bump('h',1);$('#hDn').onclick=()=>bump('h',-1);$('#mUp').onclick=()=>bump('m',1);$('#mDn').onclick=()=>bump('m',-1);
+/* 信纸 / AI / 灵感 */
+const cTitle=$('#cTitle'),cBody=$('#cBody');let aiT=null;
+cBody.oninput=()=>{clearInterval(aiT);$('#aiBtn').textContent='✦ AI 代笔';$('#cCount').textContent=cBody.value.length+' / 5000'};
+const TOPICS=[[['给十年后的自己','聊聊你现在最在意的三件事',3650],['写给明年的毕业典礼','那天你最想对同学说什么',200],['此刻的城市','窗外的声音、街角的店',365]],[['第一份工资','它花在了哪里',730],['写给未来的孩子','你希望 TA 知道的一件事',3650],['今年最后一场雪','和谁一起看的',365]]];let tp=0;
+const renderTopics=()=>$('#topicList').innerHTML=TOPICS[tp].map(([t,h,d])=>`<div class="row" data-t="${t}"><div class="t"><b>${t}</b><small>${h}</small></div><em>${d} 天后</em></div>`).join('');
+$('#moreTopics').onclick=()=>{tp=(tp+1)%2;renderTopics()};
+$('#topicList').onclick=e=>{const b=e.target.closest('.row');if(!b)return;cTitle.value=b.dataset.t;$('#aiBtn').click()};
+$('#aiBtn').onclick=()=>{const b=$('#aiBtn');b.textContent='代笔中…';if(!cTitle.value)cTitle.value='给十年后的自己';
+  const txt='你好，十年后的我。\n写这封信的时候窗外在下雨，咖啡已经凉了。\n我不知道你现在住在哪座城市，做着什么工作，但我希望你还保留着那个周末去旧书店的习惯。';
+  cBody.value='';clearInterval(aiT);let i=0;aiT=setInterval(()=>{cBody.value=txt.slice(0,i+=2);$('#cCount').textContent=cBody.value.length+' / 5000';if(i>=txt.length){clearInterval(aiT);b.textContent='✦ 重新代笔';$('#aiNote').textContent='已为你代笔，建议 3,650 天后开启 · 来源 local-template'}},30);
+  openAt=clampT(roundT(NOW()+3650*DAY));$$('#presets button').forEach(x=>x.classList.remove('on'));syncP()};
+$('#plazaSw').onclick=e=>{const on=e.currentTarget.classList.toggle('on');$('#plazaHint').textContent=on?'标题与昵称公开展示，内容到时间才可见':'不出现在广场；把胶囊码交给谁，谁才能找到它'};
+$('#traySw').onclick=e=>{const on=e.currentTarget.classList.toggle('on');$$('.trayico').forEach(b=>b.style.visibility=on?'':'hidden')};
+
+/* 封存：信卷成一卷 → 放进打开的胶囊 → 两半合上、旋紧 → 接缝刻上胶囊码 → 回执 */
+let newCode='',pendingNew=null;const sealR=new Cap3D($('#sealCv'));
+const L='ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+$('#sealBtn').onclick=()=>{if(!cTitle.value.trim()||!cBody.value.trim()){const s=$('#sheet');s.classList.remove('shake');void s.offsetWidth;s.classList.add('shake');notify('标题和正文都要写哦');return}
+  clearInterval(aiT);newCode=Array.from({length:8},()=>L[Math.floor(Math.random()*L.length)]).join('');const pub=$('#plazaSw').classList.contains('on');
+  $('#rMeta').innerHTML=[['标题',cTitle.value],['开启时间',full(openAt)],['沉睡时长',span(openAt-NOW())],['属性',pub?'广场公开':'仅凭码可见']].map(([k,v])=>`<span class="k">${k}</span><span class="v">${v}</span>`).join('');
+  $('#rPl').textContent=pub?'它也会出现在胶囊广场上。':'它不会出现在广场，把码交给谁，谁才能找到它。';
+  $('#rollup').innerHTML=`<b>${cTitle.value}</b><p>${cBody.value.slice(0,120)}</p>`;
+  pendingNew={code:newCode,title:cTitle.value,who:me.nick,av:me.av,open:openAt,created:NOW(),fav:0,plaza:pub?undefined:false};
+  const s=$('#seal');s.className='seal on';$('#scrim').classList.add('on');$('#rCode').innerHTML=[...newCode].map(c=>`<span>${c}</span>`).join('');
+  if(reduced()){showReceipt();return}
+  setTimeout(()=>s.classList.add('p1'),200);setTimeout(()=>s.classList.add('p2'),900);
+  const T0=performance.now(),ease=t=>t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2,cl=(a,b,t)=>Math.max(0,Math.min(1,(t-a)/(b-a)));
+  loops.set('seal',(dt,ts)=>{const t=ts-T0,close=ease(cl(1500,2300,t)),eng=cl(2300,2900,t),fade=cl(2900,3200,t);
+    sealR.render({yaw:.25*(1-close),pitch:.25,spin:0,open:1-close,twist:1.7*(1-close),p:eng<1?eng:1-fade,near:eng>0&&eng<1?1:0,boost:eng>0&&eng<1?3.2:1,zoom:1/(1+(1-close)*.55)});
+    $('#sealCv').style.opacity=t<300?t/300:1;if(t>3300)showReceipt()})};
+function showReceipt(){loops.delete('seal');$('#seal').classList.add('rcpt');$$('#rCode span').forEach((sp,i)=>setTimeout(()=>sp.classList.add('lit'),reduced()?0:i*110))}
+function closeSeal(){loops.delete('seal');$('#seal').className='seal';$('#scrim').classList.remove('on');if(pendingNew){caps.unshift(pendingNew);pendingNew=null}cTitle.value='';cBody.value='';$('#cCount').textContent='0 / 5000';renderAll()}
+const rbItems=()=>[`<button class="btn" id="rCopy">复制胶囊码</button>`,`<button class="btn" id="rAgain">再写一枚</button>`,`<button class="btn default" id="rView">查看胶囊</button>`];
+function bindReceipt(){const it=rbItems();$('#rBar').innerHTML=plat==='win'?[it[2],it[0],it[1]].join(''):it.join('');
+  $('#rCopy').onclick=()=>{lastCopied=newCode;notify('已复制胶囊码 '+newCode)};$('#rAgain').onclick=closeSeal;$('#rView').onclick=()=>{const c=newCode;closeSeal();openDetail(c)}}
+
+/* ── 我的 / 设置 ── */
+function renderMe(){const m=mine(),st=[[m.length,'写下的胶囊'],[m.filter(c=>!isOpen(c)).length,'还在封存中'],[m.reduce((a,c)=>a+c.fav,0),'被收藏的次数']];
+  $$('.me-h').forEach(h=>h.innerHTML=`${avatar(me.av,'l')}<div class="who"><b>${me.nick}</b><small>traveler@example.com</small></div><div class="mestats">${st.map(([n,l])=>`<div><b>${n}</b><span>${l}</span></div>`).join('')}</div>`);
+  $('#mineList').innerHTML=m.map(c=>row(c,'mine')).join('')||statusP('create','还没有写下任何胶囊','第一枚，写给一年后的自己怎么样？');
+  const f=caps.filter(c=>favSet.has(c.code));$('#favList').innerHTML=f.map(c=>row(c,'fav')).join('')||statusP('heart','还没有收藏','去广场看看别人写给未来的话，遇到想等的那一枚，就点亮它的心。');
+  $('#avGridS').innerHTML=avs(me.av)}
+const avs=cur=>AVS.map(([id,n])=>`<button class="avpick ${id===cur?'on':''}" data-av="${id}">${avatar(id)}${n}</button>`).join('');
+function row(c,k){const o=isOpen(c);return `<div class="lrow" data-code="${c.code}" data-k="${k}" tabindex="0"><span class="mini">${snapImg(c)}</span><div class="t"><b>${c.title}</b><button class="cp">${c.code}</button></div>
+  <span style="display:flex;gap:4px">${k==='mine'?bPlaza(c):''}${bOpen(c)}</span><span class="st ${o?'xia':'ti'}">${o?fmtD(c.open)+' 开启':'还有 '+span(c.open-NOW())}</span>
+  <span style="color:var(--text3);font-size:12px;white-space:nowrap">♥ ${c.fav}</span><button class="iconbtn act" title="${k==='mine'?'删除':'取消收藏'}">${k==='mine'?ic('trash'):heart(true)}</button></div>`}
+let pendingDel=null,menuRow=null;
+function askDel(r){pendingDel=r;const c=caps.find(x=>x.code===r.dataset.code);$('#delText').innerHTML=`《${c.title}》会被永久删除。持有胶囊码 <b class="mono">${c.code}</b> 的人将无法再打开它，它也会从所有收藏过它的人的列表里消失。`;dlg('del')}
+function unfav(r){r.classList.add('gone');setTimeout(()=>{favSet.delete(r.dataset.code);renderMe();renderPlaza();notify('已取消收藏')},350)}
+['#mineList','#favList'].forEach(s=>{const el=$(s);
+  el.onclick=e=>{const r=e.target.closest('.lrow');if(!r)return;if(e.target.closest('.cp')){lastCopied=r.dataset.code;notify('已复制胶囊码 '+r.dataset.code);return}
+    if(e.target.closest('.act')){r.dataset.k==='mine'?askDel(r):unfav(r);return}openDetail(r.dataset.code)};
+  el.oncontextmenu=e=>{const r=e.target.closest('.lrow');if(!r)return;e.preventDefault();menuRow=r;$('#rmDel').textContent=r.dataset.k==='mine'?'删除…':'取消收藏';
+    const m=$('#rowMenu'),w=$('#win').getBoundingClientRect();$$('.menu').forEach(x=>x.classList.remove('on'));m.classList.add('on');m.style.left=(e.clientX-w.left)+'px';m.style.top=(e.clientY-w.top)+'px'};
+  el.onkeydown=e=>{const r=e.target.closest('.lrow');if(r&&e.key==='Delete')r.dataset.k==='mine'?askDel(r):unfav(r)}});
+$('#rowMenu').onclick=e=>{const b=e.target.closest('button');if(!b||!menuRow)return;closeAll();const r=menuRow;
+  ({copy:()=>{lastCopied=r.dataset.code;notify('已复制胶囊码 '+r.dataset.code)},export:()=>{lastCopied=r.dataset.code;openExport()},del:()=>r.dataset.k==='mine'?askDel(r):unfav(r)})[b.dataset.rm]()};
+['#avGridS','#avGridR'].forEach(s=>$(s).addEventListener('click',e=>{const b=e.target.closest('.avpick');if(b)$$(s+' .avpick').forEach(x=>x.classList.toggle('on',x===b))}));
+$('#saveProfile').onclick=()=>{const n=$('#nickIn').value.trim();if(n==='林间'){$('#nickHint').className='err';$('#nickHint').textContent='这个昵称已经被人用了，换一个吧。';return}
+  $('#nickHint').className='';$('#nickHint').textContent='2–20 个字符，全站唯一。';const old=me.nick;me.nick=n;me.av=$('#avGridS .avpick.on').dataset.av;caps.forEach(c=>{if(c.who===old){c.who=n;c.av=me.av}});setAuth(true);notify('资料已更新')};
+$('#resetProfile').onclick=()=>{$('#nickIn').value=me.nick;$('#nickHint').className='';$('#nickHint').textContent='2–20 个字符，全站唯一。';renderMe()};
+$('#pwdBtn').onclick=()=>notify('密码已更新。3 秒后将自动登出，请用新密码重新登录。');
+
+/* ── 导出 ── */
+const HINT={json:'接口返回的数据原样保存，附导出时间',md:'可直接阅读的文本：标题、胶囊码、时间、状态与正文',png:'把这枚胶囊画成一张卡片图'};let expFmt='json';
+function openExport(){let code='',src='';if(screen==='detail'&&current){code=current.code;src='已从当前胶囊页带入'}else if($('#seal').classList.contains('rcpt')&&newCode){code=newCode;src='已从刚封存的回执带入'}else if(lastCopied){code=lastCopied;src='已从剪贴板带入'}
+  const draft=screen==='create'&&(cTitle.value.trim()||cBody.value.trim());if($('#seal').classList.contains('on'))closeSeal();
+  dlg('export');$('#expCode').value=code;$('#expSrc').textContent=src;$('#expRes').textContent='';$('#expWarn').style.display=draft?'':'none';$('#expGo').textContent=draft?'离开并导出…':'导出…'}
+$('#fmtSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;expFmt=b.dataset.f;$$('#fmtSeg button').forEach(x=>x.classList.toggle('on',x===b));$('#expHint').textContent=HINT[expFmt]};
+$('#expCode').oninput=e=>{e.target.value=e.target.value.replace(/[^0-9a-z]/gi,'').toUpperCase().slice(0,8);$('#expSrc').textContent=''};
+function bindBars(){
+  $('#doLogin').onclick=()=>{setAuth(true);closeAll();notify('欢迎回来，'+me.nick)};
+  $('#doReg').onclick=()=>{setAuth(true);closeAll();notify('你好，'+me.nick);go('create')};
+  $('#needGo').onclick=()=>dlg('login');
+  $('#delOk').onclick=()=>{closeAll();const r=pendingDel;r.classList.add('gone');setTimeout(()=>{caps.splice(caps.findIndex(c=>c.code===r.dataset.code),1);renderMe();renderPlaza();notify('已删除')},350)};
+  $('#expGo').onclick=()=>{const v=$('#expCode').value,r=$('#expRes');if(!/^[A-Z0-9]{8}$/.test(v)){r.textContent='胶囊码是 8 位字母或数字';return}
+    if(!caps.find(c=>c.code===v)){r.textContent='查无此胶囊';return}closeAll();const sep=plat==='win'?'\\':'/';notify(`（系统保存框 FileChooser）已保存到 ${PLAT[plat].dl}${sep}capsule-${v}.${expFmt}`)};
+  bindReceipt()}
+
+/* ── 关于 ── */
+const FE=[['Java','Jv','#e76f00','语言','21+，record / sealed / 模式匹配 / 虚拟线程'],['JavaFX','FX','#1b74c5','界面框架','OpenJFX：场景图 + CSS 样式表 + 内置 3D'],['FXML','Fm','#4a6fa5','界面描述','声明式布局，控制器注入，样式全在 .css 里'],['java.net.http','Ht','#3a7bd5','网络','JDK 自带 HttpClient，CompletableFuture 异步']];
+const BE=[['Python','Py','#3776ab','语言','优雅、动态的通用语言，类型注解让大项目也安心'],['FastAPI','Fa','#009688','框架','基于 Starlette + Pydantic 的现代异步框架'],['PostgreSQL','Pg','#4169e1','数据库','功能丰富的开源关系型数据库']];
+const FE_SUMMARY='基于 Java 21+ 与 OpenJFX 核心骨架，跑在 JVM 上，同一份代码可在 macOS、Windows、Linux 运行，用 jpackage 打成各平台的原生安装包。界面由 FXML 描述布局、CSS 样式表负责全部外观（明暗两套样式表随系统配色切换），场景图里直接放进一个 3D 子场景：钛金属胶囊由三角网格 + Phong 材质 + 点光源渲染，可以用鼠标转动；封存与开启时两半旋紧、旋开由 Timeline 与 RotateTransition 编排，霞光用 Bloom 效果。工程分两层：模型（record）、API 客户端与广场、「我的」等状态放在不依赖 JavaFX 的纯 Java 模块里，用 JUnit 5 加 JDK 自带的 HttpServer 桩单独测试；界面层通过 JavaFX 属性绑定（Property / Binding）跟随状态变化。网络层是 JDK 自带的 HttpClient，访问令牌过期时由一个共享的 CompletableFuture 守着单飞刷新并重放请求；登录凭据经 java-keyring 存进系统凭据库，本机偏好用 java.util.prefs。原生能力接入了系统菜单栏（macOS）、AWT 系统托盘、平台化的快捷键与对话框按钮顺序、原生保存框，后端零改动，经 :9080 反代可随时切换任一后端。';
+const BE_SUMMARY='基于 Python + FastAPI + SQLAlchemy 核心骨架，选用 Pydantic 进行数据校验与 Schema 定义，Alembic 管理数据库迁移，同时支持 PostgreSQL 与 SQLite 双数据库驱动切换。依托 Python 的异步生态，搭配 Uvicorn 运行，提供高并发的请求处理性能，框架天然集成 OpenAPI 规范，可自动生成交互式 API 调试文档……（来自 /health 的 stack.summary，全文显示，不截断）';
+function renderStacks(){const c=(en,k,path,items,lead)=>`<div class="stackcard card"><div class="en">${en}</div><h3>${k}<small>${path}</small></h3><p class="lead">${lead}</p><ul>${items.map(([n,ab,col,role,note])=>`<li><span class="tic" style="background:${col}">${ab}</span><div><b>${n}</b><small>${note}</small></div><em>${role}</em></li>`).join('')}</ul></div>`;
+  $('#stacks').innerHTML=c('FRONTEND','前端','desktop/javafx',FE,FE_SUMMARY)+(online?c('BACKEND','后端 · FastAPI','backend',BE,BE_SUMMARY):'<div class="stackcard card"><div class="en">BACKEND</div><h3>后端离线</h3><p class="lead">没能连上 http://127.0.0.1:9080，确认服务已启动后会自动恢复。</p></div>')}
+const FEAT=[['账号与头像','邮箱注册即登录；十个内置头像，昵称全站唯一。'],['写一枚胶囊','标题、正文、开启时间；没有头绪时，AI 给灵感，也能代笔。'],['倒计时与自动开启','没到时间只显示倒计时；归零的那一刻，胶囊自己打开。'],['胶囊广场','公开的胶囊陈列在这里，可搜索、筛选，按最新或最热排序。'],['收藏与「我的」','收藏任何一枚胶囊，等它开启；在「我的」里管理写过的每一枚。'],['昼夜两色','明暗两套配色，默认跟随系统，也可以手动切换。']];
+const TEN=[['规范即唯一事实源','业务契约放在 spec/ 下：OpenAPI、数据库 schema、设计令牌。代码只是规范的投影，有歧义先改规范。'],['栈内地道','Signals、组合式、Hooks、Runes、Compose……每个实现都用自己技术栈的惯用写法，而不是把同一份代码翻译十遍。'],['外部一致','无论内部怎么写，对外的路由、JSON 形状、错误码与界面必须一致——肉眼可比，才谈得上对比。'],['黑盒验证','契约用例与 UI 冒烟都从外部跑，不信任任何实现的自述；每个后端都要在 PostgreSQL 与 SQLite 上各过一遍。']];
+$('#features').innerHTML=FEAT.map(([t,d])=>`<div class="feature card">${ic('pill')}<h3>${t}</h3><p>${d}</p></div>`).join('');
+$('#tenets').innerHTML=TEN.map(([t,d])=>`<div><h3>${t}</h3><p>${d}</p></div>`).join('');
+
+/* ── 快捷键：KeyCombination.SHORTCUT_DOWN（macOS ⌘，其余 Ctrl） ── */
+document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeAll();closeSys();return}
+  if(!(e.ctrlKey||e.metaKey))return;const k=e.key.toLowerCase(),m={n:()=>go('create'),o:()=>go('open'),e:openExport,',':()=>go('settings')}[k];if(m){e.preventDefault();m()}});
+
+/* ── 演示 / 说明 ── */
+function shift(ms){if(!current||isOpen(current))current=caps[0];current.open=NOW()+ms;openDetail(current.code)}
+const DEMO={home:[['收起 / 展开导航',toggleSide],['切换明暗（换样式表）',toggleTheme],['托盘菜单',()=>setTimeout(()=>trayMenu(plat==='win'?$('#trayWin'):$('#trayTop')),0)],['胶囊菜单',()=>setTimeout(()=>$$(plat==='mac'?'#osMenus .mi':'#inMenus .mi')[plat==='mac'?1:0].click(),0)],['头像菜单',()=>setTimeout(()=>$('#meBtn').click(),0)]],
+  plaza:[['看一枚快到期的',()=>openDetail('Q7RM2XKD')],['看一枚已开启的（旋开）',()=>openDetail('H3NW8PLA',{play:true})]],
+  detail:[['快进到最后 1 小时',()=>shift(HOUR-90000)],['快进到还剩 5 秒（归零自动开启）',()=>shift(5000)],['重播开启',()=>{if(current&&isOpen(current))openDetail(current.code,{play:true})}],['导出胶囊',openExport]],
+  open:[['粘贴示例码',()=>{big.set('Q7RM2XKD');tryCode($('#cells'),big,$('#oMsg'),'Q7RM2XKD')}],['输入错码',()=>{big.set('AAAA1111');tryCode($('#cells'),big,$('#oMsg'),'AAAA1111')}]],
+  create:[['填好示例并封存',()=>{cTitle.value='写给明年的毕业典礼';cBody.value='希望那天不要下雨。\n希望我们都还在联系。';$('#sealBtn').click()}],['AI 代笔',()=>$('#aiBtn').click()],['微调日期时间',()=>setTimeout(()=>$('#fineBtn').click(),0)]],
+  mine:[['删除一枚（看按钮顺序）',()=>askDel($('#mineList .lrow:last-child'))],['右键一行',()=>{const r=$('#mineList .lrow'),b=r.getBoundingClientRect();r.dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,clientX:b.left+300,clientY:b.top+30}))}]],
+  favs:[['取消一个收藏',()=>unfav($('#favList .lrow'))]],settings:[['昵称冲突（改成「林间」再保存）',()=>{$('#nickIn').value='林间';$('#saveProfile').click()}]],about:[]};
+function renderDemo(){const l=DEMO[screen]||[];$('#demo').innerHTML=l.length?'<span class="k">演示</span>'+l.map(([t],i)=>`<button class="dpill" data-i="${i}">${t}</button>`).join(''):''}
+$('#demo').onclick=e=>{const b=e.target.closest('button');if(b)DEMO[screen][+b.dataset.i][1]()};
+const PLATNOTE={mac:'macOS：<code>MenuBar.setUseSystemMenuBar(true)</code> 把菜单放进系统菜单栏；快捷键 <code>KeyCombination.SHORTCUT_DOWN</code> 自动映射成 ⌘；对话框按钮「取消」在左、默认按钮在右。',
+  win:'Windows：菜单是窗内 <code>MenuBar</code>；SHORTCUT 映射成 Ctrl；<code>ButtonBar</code> 自动把「确定」排在「取消」前面——切换平台看对话框的按钮顺序。',
+  linux:'Linux：同 Windows 用窗内 <code>MenuBar</code>，SHORTCUT 是 Ctrl，按钮顺序同 macOS；托盘走 AWT SystemTray，没有托盘宿主时不显示。'};
+const NOTES={
+ home:[['JVM 桌面：场景图 + CSS + 真 3D',['界面用 FXML 描述布局、控制器注入；所有外观在 <code>app.css</code> 里（<code>-fx-background-color</code>、查找色 looked-up colors）。明暗是两份样式表，跟随 <code>Platform.getPreferences().getColorScheme()</code>（JavaFX 22+），用户可手动切换；强调色取 <code>getAccentColor()</code>。',
+   '窗口用系统原生装饰（<code>StageStyle.DECORATED</code>），所以标题栏是各平台自己的样子；内容区三端一致。<br>· '+'',
+   '导航在左侧，与其他原生端一致：<code>BorderPane</code> 的 left 是一列 <code>ToggleButton</code>（同一个 <code>ToggleGroup</code>），选中项是浅色块 + 强调色图标，不用竖条；底部是明暗切换、头像（点开有账号设置 / 退出登录）和连接标记。左上角按钮把导航收成 64px 图标窄栏（宽度用 <code>Timeline</code> 过渡，状态存 <code>java.util.prefs</code>），窄栏时悬停出 <code>Tooltip</code>；窗口很窄时自动收起。',
+   '通知用 ControlsFX 的 <code>NotificationPane</code>（从顶部滑下的条），不用系统通知。']],
+  ['「旋光」意象',['封存的胶囊是一枚旋紧的钛金属胶囊：接缝处一圈光环，时间走过多少就亮多少；3 小时内到期光环转暖；时间到了，两半旋开，霞光涌出，卷着的信展开。',
+   '两个语义色：「钛」（冷钢蓝，封存中）与「霞」（珊瑚色，已开启）。按钮、选中态用系统强调色（各平台不同）。',
+   '首页右侧是一枚真 3D 胶囊：<code>SubScene</code> + <code>PerspectiveCamera</code>，胶囊是 <code>TriangleMesh</code>（两段半球 + 圆柱，表面刻线）+ <code>PhongMaterial</code>（diffuse + specular），一盏 <code>PointLight</code> 加 <code>AmbientLight</code>；光环是自发光贴图（<code>selfIlluminationMap</code>，按进度画进 <code>WritableImage</code>）。慢慢自转。']]],
+ plaza:[['胶囊广场',['搜索框（带清除按钮，ControlsFX <code>CustomTextField</code>）、筛选 <code>ToggleButton</code> 组（带计数）、排序 <code>ComboBox</code>；卡片排在 <code>FlowPane</code>（或 ControlsFX <code>GridView</code>）里，进场用 <code>SequentialTransition</code> 逐张错开；底部是 JavaFX 自带的 <code>Pagination</code> 控件。','后端不可用、搜不到用 <code>Label</code> + 图标的空状态与重试。']],
+  ['卡片：陈列柜',['每张卡片顶部是一张胶囊「棚拍」：同一个 3D 场景按状态 <code>snapshot()</code> 成图并缓存（封存进度分 12 档、3 小时内到期、已开启），不必每张卡开一个 SubScene。已开启的胶囊两半分开、透出霞光。','悬停时卡片上浮、胶囊图轻轻转一下（<code>TranslateTransition</code> + <code>RotateTransition</code>）。']]],
+ detail:[['倒计时',['左侧是可拖动的 3D 胶囊（鼠标拖动改 <code>Rotate</code> 变换的角度，松手带惯性）；接缝光环 = 已走过的比例。下面是翻页时钟：每个数字是上下两半，换数时上半页绕 X 轴翻下（<code>RotateTransition</code> + <code>Rotate.X_AXIS</code>，父节点开 <code>PerspectiveCamera</code>）。','最后 1 小时：光环转暖并呼吸（<code>Bloom</code> 阈值随时间变化），胶囊自转加快，秒数变霞色。','归零自动开启：以服务端 isOpened 为准，按 1s、2s… 最多 5s 重试取正文；404 停止。']],
+  ['开启 · 收藏',['开启约 3.5 秒，可点击跳过：胶囊转正、光环合拢 → 两半反向旋开（<code>RotateTransition</code> 绕胶囊轴）并向两侧滑开（<code>TranslateTransition</code>）→ 霞光涌出（<code>Bloom</code> + 发光的信卷）→ 信从中间向上下展开（<code>Rectangle</code> 裁剪的 <code>Timeline</code>），正文逐行显现。','右侧是 <code>GridPane</code> 信息表：封存于 / 开启时间 / 沉睡时长 / 胶囊码（复制）。收藏：心形先缩后弹，一圈霞色光环扩散（<code>ScaleTransition</code> + <code>FadeTransition</code>）；未登录弹「登录后才能收藏」。']]],
+ open:[['开启胶囊',['8 块金属铭牌式输入格（<code>TextField</code> + CSS 内阴影），整码粘贴自动填满；找到后合拢成一条胶囊形，再进详情；输错时左右抖一下、出红字。','登录后列出「我封存过的胶囊」。']]],
+ create:[['开启时间：保险箱旋钮',['自绘旋钮（<code>Region</code> + CSS 径向渐变与滚花边，刻度用 <code>Canvas</code> 画）：指针固定在顶部，像拧保险箱密码盘一样拧它，越往右拧睡得越久，最右是 10 年后；对数刻度，锚点同前几端。','每到整刻度「咔」一下停住（吸附 + 指针轻跳，<code>AudioClip</code> 可选的一声轻响）；方向键 / 滚轮一小格，PageUp / PageDown 一个锚点，Home / End 到两端；<code>AccessibleRole.SLIDER</code>。','快捷项点了旋钮用 <code>Timeline</code> + <code>Interpolator.SPLINE</code> 转过去；「微调日期时间」弹出月历 + <code>Spinner</code>。边界照契约：≥ 此刻 + 60 秒、≤ 10 个日历年。']],
+  ['写信与封存',['信纸是一张「钛箔」：冷钢蓝的拉丝底纹与横线，不是白纸。AI 代笔逐字写入，可被手动编辑打断；灵感可换一批。','封存约 3.3 秒：信纸卷成一卷 → 放进张开的胶囊 → 两半合上、反向旋紧 → 接缝光环扫一圈，刻上胶囊码 → 回执（码在金属铭牌上逐字刻亮）。','「发布到胶囊广场」是 <code>CheckBox</code>，提交时持锁防重复（按钮 <code>disableProperty</code> 绑定提交状态）。']]],
+ mine:[['我创建的 / 我收藏的',['页头头像 + 三项统计；<code>ListView</code> + 自定义 <code>ListCell</code>，行首是胶囊快照。右键 <code>ContextMenu</code>（复制胶囊码 / 导出 / 删除），Delete 键删除；确认用 <code>Alert</code>（按钮顺序随平台，见上方切换），行收起退场，从实际条数续页。']],
+  ['账户',['登录 / 注册是 <code>Dialog</code>（自定义 <code>DialogPane</code>，头部图标 + 标题）；令牌经 java-keyring 存系统凭据库，不可用时退到用户目录的本地文件。']]],
+ favs:[['我收藏的',['取消收藏后行收起退场，从实际条数续页。']],['账户',['同「我创建的」。']]],
+ settings:[['账号设置',['<code>TitledPane</code> 分组（可折叠）+ <code>GridPane</code> 两列表单：邮箱只读、昵称（冲突就地提示）、头像十选一、修改密码。','「本机」：托盘图标开关（文案按平台）、凭据存放位置、本机偏好（<code>java.util.prefs</code>：macOS 是 plist，Windows 是注册表，Linux 是 ~/.java）。']],['登录 / 注册',['文案与字段同 SwiftUI 版；注册含头像十选一。']]],
+ about:[['关于',['内容与前几端一致：标语、此刻运行的技术栈（前端 desktop/javafx，后端来自 /health，正文不截断）、它能做什么、四条原则、源码与许可。','后端离线时导航底部的连接标记变红、后端卡片显示离线。']]]};
+function renderNotes(){NOTES.home[0][1][1]='窗口用系统原生装饰（<code>StageStyle.DECORATED</code>），标题栏是各平台自己的样子；内容区三端一致。<br>· '+PLATNOTE[plat];
+  $('#notes').innerHTML=(NOTES[screen]||[]).map(([h,l])=>`<div class="note"><h3>JavaFX 做法 · ${h}</h3><ul>${l.map(x=>`<li>${x}</li>`).join('')}</ul></div>`).join('')}
+
+function renderAll(){renderPlaza();renderSealed();renderStacks();if(['mine','favs','settings'].includes(screen))renderMe()}
+setInterval(()=>{tick();$$('.cdl').forEach(e=>e.textContent=cdShort(+e.dataset.open));const d=new Date();
+  $('#nowClock').textContent=`${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`;
+  $('#osClock').textContent=`${d.getMonth()+1}月${d.getDate()}日 ${p2(d.getHours())}:${p2(d.getMinutes())}`;$('#tbClock').innerHTML=`${p2(d.getHours())}:${p2(d.getMinutes())}<br>${d.getFullYear()}/${d.getMonth()+1}/${d.getDate()}`;
+  if(screen==='create'&&!kd)renderKnob()},1000);
+$('#avGridR').innerHTML=avs('neo');renderTopics();applyPlat();applyTheme();setAuth(true);renderDemo();renderNotes();
+</script>
+</body>
+</html>
