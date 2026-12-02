@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+uv sync --quiet --locked
+.venv/bin/python -m compileall -q hellotime_core native main.py
+.venv/bin/python -c 'import main, native.tour, hellotime_core.stores'
+if [ "$(uname -s)" = Darwin ]; then
+    .venv/bin/python macos/build_bundle.py
+fi
+exec .venv/bin/pyside6-qmllint -i qml/qmldir -I qml qml/*.qml

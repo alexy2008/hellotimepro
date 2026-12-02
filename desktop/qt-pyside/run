@@ -1,0 +1,9 @@
+#!/bin/sh
+set -eu
+cd "$(dirname "$0")"
+uv sync --locked --quiet
+if [ "$(uname -s)" = Darwin ]; then
+    .venv/bin/python macos/build_bundle.py
+    exec ".build/HelloTime Pro.app/Contents/MacOS/HelloTime Pro" "$@"
+fi
+exec .venv/bin/python main.py "$@"

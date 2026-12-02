@@ -1,0 +1,20 @@
+[Desktop Entry]
+Type=Application
+Name=HelloTime Pro · 花期
+Icon=io.hellotime.Pro
+Exec=hellotime-flowering
+Terminal=false
+Categories=Utility;
+Actions=create;open;export;
+
+[Desktop Action create]
+Name=写一枚
+Exec=hellotime-flowering --action create
+
+[Desktop Action open]
+Name=开启胶囊
+Exec=hellotime-flowering --action open
+
+[Desktop Action export]
+Name=导出胶囊
+Exec=hellotime-flowering --action export

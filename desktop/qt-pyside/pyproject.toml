@@ -1,0 +1,17 @@
+[project]
+name = "hellotime-flowering"
+version = "2.0.0"
+description = "HelloTime Pro · 花期"
+requires-python = ">=3.12,<3.13"
+dependencies = ["httpx>=0.28,<0.30"]
+
+[dependency-groups]
+dev = ["pytest>=8,<10"]
+gui = ["PySide6~=6.12.0", "qasync==0.28.0", "keyring>=25,<27"]
+
+[tool.uv]
+default-groups = ["dev", "gui"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]

@@ -1,0 +1,22 @@
+#!/usr/bin/env python3
+"""为当前 Linux 用户登记启动器，项目移动后可重新运行。"""
+import os
+from pathlib import Path
+import shlex
+import shutil
+
+root = Path(__file__).resolve().parent
+data = Path(os.environ.get("XDG_DATA_HOME") or Path.home()/".local/share")
+apps = data/"applications"
+icons = data/"icons/hicolor/256x256/apps"
+launcher = Path.home()/".local/bin/hellotime-flowering"
+launcher.parent.mkdir(parents=True, exist_ok=True)
+apps.mkdir(parents=True, exist_ok=True)
+icons.mkdir(parents=True, exist_ok=True)
+launcher.write_text("#!/bin/sh\nexec " + shlex.quote(str(root/"run")) + ' "$@"\n')
+launcher.chmod(0o755)
+desktop = (root/"io.hellotime.Pro.desktop").read_text()
+escaped = str(launcher).replace(chr(92),chr(92)*2).replace('"',chr(92)+'"').replace("%","%%")
+(apps/"io.hellotime.Pro.desktop").write_text(desktop.replace("Exec=hellotime-flowering", f'Exec="{escaped}"'))
+shutil.copyfile(root/"qml/icons/app-256.png",icons/"io.hellotime.Pro.png")
+print("已登记 HelloTime Pro · 花期",apps/"io.hellotime.Pro.desktop")

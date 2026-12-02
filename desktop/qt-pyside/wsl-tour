@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+source remote.env
+remote=(ssh -T -o BatchMode=yes -o ExitOnForwardFailure=yes -p "$QT_SSH_PORT" "$QT_SSH_USER@$QT_SSH_HOST")
+target=hellotime-flowering/desktop/qt-pyside
+root=../..
+case "${HT_SNAPSHOT_APPEARANCE:-light}" in light|dark) ;; *) exit 2 ;; esac
+flavor=${HT_SNAPSHOT_APPEARANCE:-light}
+tag="HelloTimeQtTour-$$"
+socket="/tmp/$tag.sock"
+# GUI 由已登录的交互桌面启动，SSH 只持有反向隧道与标准输入输出。
+task_command=$(python3 - "$tag" "$target" "$socket" <<'TASK'
+import base64,sys
+tag,target,sock=sys.argv[1:]
+ps=f"""
+$ErrorActionPreference='Stop'
+$ProgressPreference='SilentlyContinue'
+$a=New-ScheduledTaskAction -Execute 'wsl.exe' -Argument '--cd ~ -- sh -c "while test ! -f {sock}.ready; do sleep 0.3; done; cd {target}; exec python3 wsl/interactive.py worker {sock}"' 
+$p=New-ScheduledTaskPrincipal -UserId ([Security.Principal.WindowsIdentity]::GetCurrent().Name) -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName '{tag}' -Action $a -Principal $p -Force | Out-Null
+Start-ScheduledTask -TaskName '{tag}'
+"""
+print(base64.b64encode(ps.encode('utf-16le')).decode())
+TASK
+)
+cleanup(){ "${remote[@]}" "schtasks /delete /tn $tag /f" >/dev/null || true; }
+trap cleanup EXIT
+"${remote[@]}" "powershell -NoProfile -NonInteractive -EncodedCommand $task_command"
+# 首次启动 WSLg 需要交互会话。待计划任务先进入发行版，再同步源码。
+# 查询 Windows 的 msrdc 进程即可；在桌面启动前从 SSH 调 wsl.exe 会把显示服务带入会话 0。
+for n in {1..30}; do
+    if "${remote[@]}" 'tasklist /NH /FI "IMAGENAME eq msrdc.exe"' | LC_ALL=C grep -aq msrdc.exe; then break; fi
+    sleep 1
+done
+"${remote[@]}" 'wsl --cd ~ -- mkdir -p hellotime-flowering'
+COPYFILE_DISABLE=1 tar -C "$root" --exclude=.build --exclude=.venv --exclude=shots --exclude=remote.env --exclude=prototype --exclude=__pycache__ --exclude=.pytest_cache -czf - desktop/qt-pyside spec/avatars/v2 spec/desktop/icon.png spec/icons/python.svg spec/icons/qt.svg |
+    "${remote[@]}" 'wsl --cd ~ -- tar -xzf - -C hellotime-flowering'
+"${remote[@]}" "wsl --cd ~ -- touch $socket.ready"
+# 将指定变量送至远端启动器的 stdin，远端立即转为进程环境。
+python3 -c 'import os,json,sys; d={k:v for k,v in os.environ.items() if k in ("HT_SNAPSHOT_EMAIL","HT_SNAPSHOT_PASSWORD","HT_SNAPSHOT_WRITE","HT_SNAPSHOT_APPEARANCE","HT_MOTION")}; d["HT_SNAPSHOT_DIR"]="shots/wsl-"+sys.argv[1];json.dump(d,sys.stdout)' "$flavor" |
+    ssh -T -o BatchMode=yes -o ExitOnForwardFailure=yes -R 127.0.0.1:19080:127.0.0.1:9080 -p "$QT_SSH_PORT" "$QT_SSH_USER@$QT_SSH_HOST" "wsl --cd ~/$target -- python3 wsl/interactive.py client $socket"
+mkdir -p shots
+"${remote[@]}" "wsl --cd ~/$target/shots -- tar -czf - wsl-$flavor" | tar -xzf - -C shots
