@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/environment"
+mvn -B -q -DskipTests package
+mkdir -p target/fx
+for module in base graphics controls fxml swing; do
+  name="javafx-$module"
+  for artifact in "target/lib/$name-"*-*.jar; do
+    [[ -f "$artifact" ]] || { echo "缺少本机 OpenJFX 模块 $module" >&2; exit 1; }
+    cp "$artifact" "target/fx/$name.jar"
+  done
+done

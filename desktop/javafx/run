@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/environment"
+./build
+dock=()
+if [[ "$(uname -s)" == Darwin ]]; then dock=(-Xdock:name="HelloTime Pro · 旋光"); fi
+exec java --module-path target/fx --add-modules javafx.controls,javafx.fxml,javafx.swing \
+  --enable-native-access=ALL-UNNAMED,javafx.graphics "${dock[@]+"${dock[@]}"}" \
+  -cp 'target/rotation-2.0.0.jar:target/lib/*' pro.hellotime.rotation.Launcher "$@"

@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+cd "$(dirname "${BASH_SOURCE[0]}")"
+supports_java() {
+  [[ -x "$1" ]] && "$1" -version 2>&1 | awk 'NR == 1 {split($2, v, "."); found = v[1] >= 23} END {exit !found}'
+}
+if ! supports_java "${JAVA_HOME:+$JAVA_HOME/bin/javac}"; then
+  if [[ "$(uname -s)" == Darwin ]]; then
+    for candidate in "$(/usr/libexec/java_home -v '23+' 2>/dev/null || true)" /opt/homebrew/opt/openjdk@26/libexec/openjdk.jdk/Contents/Home /opt/homebrew/opt/openjdk/libexec/openjdk.jdk/Contents/Home /usr/local/opt/openjdk/libexec/openjdk.jdk/Contents/Home; do
+      supports_java "$candidate/bin/javac" || continue
+      export JAVA_HOME="$candidate"
+      break
+    done
+  fi
+fi
+if supports_java "${JAVA_HOME:+$JAVA_HOME/bin/javac}"; then
+  export PATH="$JAVA_HOME/bin:$PATH"
+elif supports_java "$(command -v javac || true)"; then
+  unset JAVA_HOME
+else
+  echo '需要 JDK 23 或以上，请设置 JAVA_HOME。' >&2
+  exit 1
+fi

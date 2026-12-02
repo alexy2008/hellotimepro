@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+source "$(dirname "$0")/environment"
+if [[ "$(uname -s)" != Darwin ]]; then
+  echo 'macOS 应用镜像需要在 macOS 上打包。' >&2
+  exit 1
+fi
+./build
+bundle='target/dist/HelloTime Pro Rotation.app'
+if [[ -e "$bundle" ]]; then
+  echo "已有应用镜像 $bundle。请移动旧镜像后再次打包。" >&2
+  exit 1
+fi
+staging="$(mktemp -d "${TMPDIR:-/tmp}/hellotime-rotation.XXXXXX")"
+trap 'rm -rf "$staging"' EXIT
+mkdir -p "$staging/input" "$staging/Rotation.iconset" target/dist
+cp target/rotation-2.0.0.jar "$staging/input/"
+for artifact in target/lib/*.jar; do
+  [[ "$(basename "$artifact")" == javafx-* ]] || cp "$artifact" "$staging/input/"
+done
+for size in 16 32 128 256 512; do
+  sips -z "$size" "$size" ../../spec/desktop/icon.png --out "$staging/Rotation.iconset/icon_${size}x${size}.png" >/dev/null
+  double=$((size * 2))
+  sips -z "$double" "$double" ../../spec/desktop/icon.png --out "$staging/Rotation.iconset/icon_${size}x${size}@2x.png" >/dev/null
+done
+iconutil -c icns "$staging/Rotation.iconset" -o "$staging/Rotation.icns"
+jdk_root="$(java -XshowSettings:properties -version 2>&1 | awk '/^[[:space:]]*java.home = / {sub(/^.* = /, ""); print; exit}')"
+jpackage --type app-image --dest target/dist --name 'HelloTime Pro Rotation' --app-version 2.0.0 \
+  --mac-package-name 'HelloTime Pro' --mac-package-identifier pro.hellotime.rotation.independent \
+  --input "$staging/input" --main-jar rotation-2.0.0.jar --main-class pro.hellotime.rotation.Launcher \
+  --icon "$staging/Rotation.icns" --module-path "$jdk_root/jmods:target/fx" \
+  --add-modules java.net.http,java.naming,java.sql,javafx.controls,javafx.fxml,javafx.swing,jdk.crypto.ec \
+  --java-options '--add-modules=javafx.controls,javafx.fxml,javafx.swing' \
+  --java-options '--enable-native-access=javafx.graphics,ALL-UNNAMED'
+printf '%s\n' "$bundle"

@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<?import javafx.scene.control.MenuBar?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.StackPane?>
+<?import javafx.scene.layout.VBox?>
+<StackPane xmlns:fx="http://javafx.com/fxml" styleClass="studio">
+  <BorderPane>
+    <top><MenuBar fx:id="menus"/></top>
+    <left><VBox fx:id="sidebar" styleClass="sidebar" prefWidth="230"/></left>
+    <center>
+      <ScrollPane fx:id="scroll" fitToWidth="true" hbarPolicy="NEVER" styleClass="page-scroll">
+        <StackPane fx:id="viewport" alignment="TOP_CENTER"/>
+      </ScrollPane>
+    </center>
+  </BorderPane>
+  <StackPane fx:id="overlays" pickOnBounds="false"/>
+</StackPane>

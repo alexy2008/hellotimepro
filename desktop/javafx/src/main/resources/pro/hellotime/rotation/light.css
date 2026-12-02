@@ -1,0 +1,12 @@
+.studio, .dialog-pane, .context-menu {
+    -ht-bg: #eceef2; -ht-studio: #ffffff; -ht-solid: #fbfbfc; -ht-solid2: #f1f3f6;
+    -ht-side: rgba(251,251,252,.69); -ht-surface: rgba(255,255,255,.82);
+    -ht-soft: rgba(89,114,151,.07); -ht-sheen: #ffffff; -ht-border: rgba(20,30,45,.12);
+    -ht-outline: rgba(66,85,112,.30); -ht-shadow: rgba(20,29,45,.23);
+    -ht-text: #1b1e23; -ht-muted: #505a69; -ht-dim: #626f80;
+    -ht-ti: #47637f; -ht-ti-soft: rgba(71,99,127,.10); -ht-ti-line: rgba(71,99,127,.23);
+    -ht-xia: #b74431; -ht-xia-soft: #fff4f0; -ht-xia-line: rgba(212,80,60,.26);
+    -ht-metal-light: #e3eaf2; -ht-metal-mid: #a7b5c5; -ht-metal-dark: #75869a;
+    -ht-engraved: #233346; -ht-accent: #0875e8; -ht-danger: #bd3027;
+    -ht-ok: #229944; -ht-scrim: rgba(20,25,35,.35);
+}
