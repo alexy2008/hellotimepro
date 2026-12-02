@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+if [[ -n "${HT_SNAPSHOT_DIR:-}" ]]; then
+  mkdir -p "$HT_SNAPSHOT_DIR"
+  destination=$(cd "$HT_SNAPSHOT_DIR" && pwd)
+  container_tmp="$HOME/Library/Containers/io.hellotime.timesand/Data/tmp"
+  mkdir -p "$container_tmp"
+  HT_SNAPSHOT_DIR=$(mktemp -d "$container_tmp/tour.XXXXXXXX")
+  export HT_SNAPSHOT_DIR
+  ./build --debug
+  app/build/macos/Build/Products/Debug/时砂.app/Contents/MacOS/时砂
+  for image in "$HT_SNAPSHOT_DIR"/*; do mv "$image" "$destination/"; done
+  rmdir "$HT_SNAPSHOT_DIR"
+else
+  ./build
+  exec app/build/macos/Build/Products/Release/时砂.app/Contents/MacOS/时砂
+fi
