@@ -107,6 +107,9 @@ DESKTOP = {
 #   winui3（Windows 11，WinUI 3 + C#）：远程构建——./run 经 SSH 让远端 Windows 编译并在交互桌面拉起 exe，
 #     反向隧道把远端 127.0.0.1:9080 接回本机反代；前台 hold 住 ssh，stop 时 trap 清理远端进程。
 NATIVE = {
+    "flutter":      {"dir": "desktop/flutter",      "port": None, "runtime": "flutter"},
+    "javafx":       {"dir": "desktop/javafx",       "port": None, "runtime": "jdk"},
+    "qt-pyside":    {"dir": "desktop/qt-pyside",    "port": None, "runtime": "uv"},
     "swiftui":      {"dir": "desktop/swiftui",      "port": None, "runtime": "xcode"},
     "winui3":       {"dir": "desktop/winui3",       "port": None, "runtime": "dotnet"},
 }

@@ -34,9 +34,9 @@
                       └─ 移动：React Native · iOS · Android · Flutter · 微信小程序
                                    │
                                    ▼
-                      M6 桌面端重构（规划中）
+                      M6 桌面端重构
                       ├─ 桌面 APP：Electron · Tauri · Wails · pywebview · Deno desktop（薄壳内嵌 5 前端）
-                      └─ 原生桌面端：SwiftUI · WinUI 3 · Qt/PySide · Flutter（直接做时间胶囊，表现力优先，见 06-desktop-native）
+                      └─ 原生桌面端：SwiftUI · WinUI 3 · Qt/PySide · Flutter · JavaFX（直接做时间胶囊，表现力优先，见 06-desktop-native）
 ```
 
 每个扩散阶段以**参考实现的行为**为事实基准，新实现须通过契约验证才算合格。
@@ -677,9 +677,9 @@
 - 端到端：`hello start wechat` → DevTools `cli open --project` 打开工程 → 用户在工具里点「编译」→ fastapi 日志新增 `GET /api/v1/avatars 200`、`GET /api/v1/plaza/capsules?...&pageSize=15 200`、`GET /api/v1/health 200`、`GET /api/v1/capsules/{code} 200`，广场→详情导航链路打通；头像 PNG 在模拟器里正确渲染（用户目验确认）。
 - 待补：小程序自动化测试（miniprogram-automator）核心旅程。移动端 5 个实现（ios/android/flutter-mobile/react-native/wechat）至此**全部落地**。
 
-### M6 · 桌面端重构：桌面 APP + 原生桌面端（桌面 APP 已完成，原生端待开工）
+### M6 · 桌面端重构：桌面 APP + 原生桌面端（桌面 APP 5/5 已完成，原生端 5/5 已落地；Flutter / JavaFX 只做了 macOS 版）
 
-**状态**：🚧 进行中。规划定于 2026-11-26；**桌面 APP 5/5 已落地**（2026-11-27）：electron（内嵌 angular）、tauri（内嵌 react-ts）、wails（内嵌 vue3-ts）、pywebview（内嵌 solid）、deno-desktop（内嵌 svelte），五壳 `./test` 壳层自测全部 PASS（见下「桌面 APP 落地记录」）；原生桌面端方案 2026-11-29 定稿、待开工（`docs/06-desktop-native.md`）；M5 的四个原生复刻端（swiftui / flutter / qt-pyside / winui3）已标记废弃并从 `hello` 与 Web UI 移除，`docs/desktop-comparison.md` 已按五壳重写。M5 桌面端「Web 壳 + 原生复刻 Web 界面」的定位调整为两组：
+**状态**：🚧 收尾中。规划定于 2026-11-26；**桌面 APP 5/5 已落地**（2026-11-27）：electron（内嵌 angular）、tauri（内嵌 react-ts）、wails（内嵌 vue3-ts）、pywebview（内嵌 solid）、deno-desktop（内嵌 svelte），五壳 `./test` 壳层自测全部 PASS（见下「桌面 APP 落地记录」）；原生桌面端 SwiftUI、WinUI 3、Qt / PySide 已落地，Flutter「时砂」（2026-12-01）与 **JavaFX「旋光」（2026-12-02）**均已落地 macOS 版，Windows / Linux 延后（`docs/06-desktop-native.md`）；M5 的四个原生复刻端（swiftui / flutter / qt-pyside / winui3）已标记废弃并从 `hello` 与 Web UI 移除，`docs/desktop-comparison.md` 已按五壳重写。M5 桌面端「Web 壳 + 原生复刻 Web 界面」的定位调整为两组：
 
 - **桌面 APP**：只用**薄封装现有前端**的 Web 壳，**不复制前端代码**；每个壳内嵌一个不同的前端，5 壳对 5 前端。
 - **原生桌面端**：功能与 Web 对齐，但**不复刻 Web 界面**，按各平台最强的表现手段重新设计（见下文与 `docs/06-desktop-native.md`）。（2026-11-26 原计划做「桌面 Admin」管理员系统，2026-11-28 曾扩展为管理控制台并做了后端，2026-11-29 放弃，见下文。）2026-11-28 扩展为管理控制台（React Web + 4 原生，均在 `admin/`），见下文与 `docs/06-admin-console.md`。
@@ -784,9 +784,12 @@
 - **Flutter**：展示自绘带来的桌面三端（macOS / Windows / Linux）一致，单独建 `desktop/flutter`；手机端另议。
 - **Qt**：以 Linux 为主，mac / Windows 也能运行；Linux 效果在 Windows 主机的 WSL2 里验证（2026-11-29 试跑可行，软件渲染约 40 fps）。
 - **保留下来的成果**：`verify-hello-manager.sh` 回归测试与 `hello` 的 `HELLO_ROOT` / 端口环境变量覆盖；Flutter 移动端工程迁到 `mobile/flutter/app`；`desktop/` 下旧的原生复刻目录已清理（WinUI 远程构建脚本保留在 `desktop/winui3`）。
-- **顺序**：SwiftUI → Flutter → Qt → WinUI 3，每端先出视觉方案确认。
+- **顺序**：SwiftUI → Flutter → Qt → WinUI 3 → JavaFX（2026-12-01 新增），每端先出视觉方案确认。
 - **SwiftUI 已落地**（2026-11-29，`desktop/swiftui`）：视觉方案「霜与光」三稿确认后实现，功能 F1–F14，hello 名 `swiftui`，在 hello-ui 新增的「桌面原生」分组里；逻辑层 15 项单测，截图巡检与写路径自测见该目录 README。
-- **WinUI 3 已落地**（2026-11-29，提前于 Flutter / Qt，`desktop/winui3`）：视觉方案「破晓」（夜窗、日出推窗、地平线拨盘）一稿确认后实现，功能 F1–F14，hello 名 `winui3`；逻辑层纯 net8.0（18 项单测本机跑），应用经 SSH 在远端 Windows 编译运行，截图巡检与写路径自测见该目录 README。下一步 Flutter。
+- **WinUI 3 已落地**（2026-11-29，提前于 Flutter / Qt，`desktop/winui3`）：视觉方案「破晓」（夜窗、日出推窗、地平线拨盘）一稿确认后实现，功能 F1–F14，hello 名 `winui3`；逻辑层纯 net8.0（18 项单测本机跑），应用经 SSH 在远端 Windows 编译运行，截图巡检与写路径自测见该目录 README。
+- **Qt / PySide 已落地**（2026-12-01，`desktop/qt-pyside`）。「花期」以 Qt Quick 绘制土层、萌芽与开花，纯 Python 逻辑层通过 31 项单测。macOS 与 WSLg 明暗各完成一次写路径巡检。见[工程与验证记录](../desktop/qt-pyside/README.md)。
+- **Flutter「时砂」macOS 版已实现**（2026-12-01），支持 `hello start flutter`。Windows / Linux 延后。[工程与验证记录](../desktop/flutter/README.md)。
+- **JavaFX「旋光」macOS 版已实现**（2026-12-02，`desktop/javafx`，`hello start javafx`）。真 3D 钛金属胶囊、翻页时钟、保险箱旋钮；OpenJDK 26 + OpenJFX 25 + Maven，11 项离线单测，jpackage 打 `.app`。Windows / Linux 延后，截图巡检未做。[工程与验证记录](../desktop/javafx/README.md)。
 
 ## 4. 并行策略
 

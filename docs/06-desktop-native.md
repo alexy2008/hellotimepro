@@ -280,20 +280,20 @@
 ### 6.2 JavaFX：JVM 桌面（2026-12-01 新增）
 
 **定位**：
-- **JVM 生态的桌面端**：Java 21+ 与 OpenJFX，一份代码在 macOS / Windows / Linux 上运行，用 jpackage 打成各平台安装包。
+- **JVM 生态的桌面端**：Java 23+ 与 OpenJFX，一份代码在 macOS / Windows / Linux 上运行，用 jpackage 打成各平台安装包。
 - **与 Flutter 的对照**：两者都是三端一致，Flutter 靠自绘引擎；JavaFX 靠场景图 + CSS 样式表，窗口用系统原生装饰。
 - **独有看点**：框架**自带 3D 场景图**（`SubScene`、`PerspectiveCamera`、`PhongMaterial`、光源）。这一端的胶囊做成真正可转动的 3D 物件，其他四端都做不到这一点。
-- **开发与验证**：在本机 macOS 上进行（已有 JDK 21 / 26 与 Gradle 8.10）；Windows / Linux 视需要后补。
+- **开发与验证**：在本机 macOS 上进行（使用 JDK 26 与 Maven）；Windows / Linux 视需要后补。
 
 ### 6.3 JavaFX 视觉方案「旋光」（macOS 已实现，2026-12-02）
 
-已落地为 `desktop/javafx`（工程结构、命令与验证记录见 [`desktop/javafx/README.md`](../desktop/javafx/README.md) 与 [`TECHNICAL_GUIDE.md`](../desktop/javafx/TECHNICAL_GUIDE.md)）。
+正式实现位于 `desktop/javafx`（工程结构、命令与验证记录见 [`desktop/javafx/README.md`](../desktop/javafx/README.md) 与 [`TECHNICAL_GUIDE.md`](../desktop/javafx/TECHNICAL_GUIDE.md)）。
 
 可交互原型：`desktop/javafx/prototype/index.html`。预览方式同上（`prototype-v2-merged`，打开 `/desktop/javafx/prototype/`）。网页用 WebGL 光线步进近似 JavaFX 的 3D 渲染。顶部可切换：
 - **macOS / Windows / Linux**：只有系统标题栏、菜单栏、托盘和对话框按钮顺序会变；
 - 明暗、窄窗口、登录态、后端在线 / 离线、减少动态效果。
 
-每屏下方写明 JavaFX 的真实做法。
+原型各屏下方附有设计时的实现说明。
 
 **功能与文案同 SwiftUI 版（§5.2），风格不复刻。**
 
@@ -308,32 +308,34 @@
 | 画面 | JavaFX 做法 |
 |---|---|
 | 窗口 / 导航 | 系统原生装饰（`StageStyle.DECORATED`）。导航在左侧，与其他原生端一致：`BorderPane` 的 left 是一列 `ToggleButton`（同一个 `ToggleGroup`），依次是首页、胶囊广场、写一枚、开启胶囊；登录后加「我的」分组（我创建的、我收藏的、账号设置）；最后是关于。选中项是浅色块 + 强调色图标，不用竖条。底部是明暗切换、头像（点开有账号设置 / 退出登录）、连接标记「JavaFX × 后端名」。左上角按钮把导航收成 64px 图标窄栏（宽度用 `Timeline` 过渡，状态存 `java.util.prefs`），窄栏时悬停出 `Tooltip`；窗口很窄时自动收起。全部外观在 CSS 样式表里，明暗是两份样式表，跟随 `Platform.getPreferences().getColorScheme()`（JavaFX 22+），也可手动切换。 |
-| 菜单 / 快捷键 / 对话框 | macOS 用 `MenuBar.setUseSystemMenuBar(true)` 进系统菜单栏，Windows / Linux 是窗内 `MenuBar`。快捷键用 `KeyCombination.SHORTCUT_DOWN`，macOS 自动是 ⌘，其余是 Ctrl。对话框按钮由 `ButtonBar` 按平台排序（Windows「确定」在前，macOS / Linux「取消」在前）。通知用 ControlsFX `NotificationPane`（从顶部滑下）。 |
+| 菜单 / 快捷键 / 对话框 | macOS 用 `MenuBar.setUseSystemMenuBar(true)` 进系统菜单栏，Windows / Linux 是窗内 `MenuBar`。快捷键用 `KeyCombination.SHORTCUT_DOWN`，macOS 自动是 ⌘，其余是 Ctrl。对话框按钮由 `ButtonBar` 按平台排序（Windows「确定」在前，macOS / Linux「取消」在前）。通知用 JavaFX 叠层（从顶部滑下）。 |
 | 首页 | 左侧标语、写一枚 / 逛广场、快速输码、此刻时钟；右侧一枚真 3D 胶囊在展台上慢慢自转（`SubScene` + `PerspectiveCamera` + `TriangleMesh` + `PhongMaterial` + `PointLight`），对应「广场上最受期待的一枚」。光环是自发光贴图，按进度画进 `WritableImage`。下方四格概览与「广场上的新胶囊」。 |
-| 胶囊广场 | 搜索框（带清除按钮）、筛选 `ToggleButton` 组（带计数）、排序 `ComboBox`。卡片像陈列柜：顶部一张胶囊「棚拍」，由同一个 3D 场景按状态 `snapshot()` 成图缓存；已开启的两半分开、透出霞光。悬停时上浮、胶囊图轻转；底部用自带的 `Pagination` 控件。 |
-| 胶囊详情 | 左侧是可以用鼠标拖动旋转的 3D 胶囊，松手带惯性；下面是**翻页时钟**，每个数字上半页绕 X 轴翻下（`RotateTransition`）。最后 1 小时光环转暖、呼吸（`Bloom`），自转加快。右侧 `GridPane` 信息表：封存于 / 开启时间 / 沉睡时长 / 胶囊码，下面是收藏与导出。 |
-| 开启 | 约 3.5 秒，可点击跳过：胶囊转正、光环合拢 → 两半反向旋开，向两侧滑开 → 霞光涌出（发光的信卷 + `Bloom`）→ 信从中间向上下展开，正文逐行显现。 |
+| 胶囊广场 | 搜索框（带清除按钮）、筛选 `ToggleButton` 组（带计数）、排序 `ComboBox`。卡片像陈列柜：顶部一张胶囊「棚拍」，由同一个 3D 场景按状态 `snapshot()` 成图缓存；已开启的两半分开、透出霞光。悬停时上浮、胶囊图轻转；底部是页码与前后翻页按钮。 |
+| 胶囊详情 | 左侧是可以用鼠标拖动旋转的 3D 胶囊，松手带惯性；下面是**翻页时钟**，每个数字上半页绕 X 轴翻下（`RotateTransition`）。最后 1 小时光环转暖并轻微脉动，自转加快。右侧 `GridPane` 信息表：封存于 / 开启时间 / 沉睡时长 / 胶囊码，下面是收藏与导出。 |
+| 开启 | 约 3 秒，可点击跳过：胶囊转正、光环合拢 → 两半反向旋开，向两侧滑开 → 霞光涌出（发光的信卷）→ 信从中间向上下展开，正文逐行显现。 |
 | 开启胶囊 | 8 块金属铭牌式输入格，整码粘贴自动填满；找到后合拢成胶囊形再进详情；输错时左右抖一下、出红字。登录后列出「我封存过的胶囊」。 |
 | 写一枚 | 开启时间用自绘**保险箱旋钮**：指针固定在顶部，像拧密码盘一样拧，越往右拧睡得越久，最右是 10 年后；对数刻度，锚点同前几端。每到整刻度「咔」一下停住；方向键 / 滚轮 / PageUp / PageDown / Home / End 可调。快捷项点了旋钮用 `Timeline` 转过去；另有月历 + `Spinner`。「发布到胶囊广场」是 `CheckBox`。 |
-| 封存 | 约 3.3 秒：信纸卷成一卷 → 放进张开的胶囊 → 两半合上、反向旋紧 → 接缝光环扫一圈，刻上胶囊码 → 回执（胶囊码在金属铭牌上逐字刻亮）。 |
-| 导出胶囊 | `Dialog`：胶囊码预填并注明来源，格式是分段 `ToggleButton`（JSON / Markdown / 卡片图 PNG）；`FileChooser.showSaveDialog` 调系统保存框，PNG 用 `Node.snapshot`。入口为详情页、⌘/Ctrl+E、胶囊菜单、托盘。 |
-| 托盘 | `java.awt.SystemTray` + `TrayIcon`（原生菜单），内容是连接状态、即将开启的胶囊（倒计时）和快捷入口；托盘开着时关窗只隐藏（`Platform.setImplicitExit(false)`）。不发系统通知。 |
-| 我创建的 / 我收藏的 | 页头头像 + 三项统计；`ListView` + 自定义 `ListCell`，行首是胶囊快照。右键 `ContextMenu`（复制胶囊码 / 导出 / 删除），Delete 键删除，`Alert` 确认，行收起退场，从实际条数续页。 |
+| 封存 | 约 2 秒：信纸卷成一卷 → 放进张开的胶囊 → 两半合上、反向旋紧 → 接缝光环扫一圈，刻上胶囊码 → 回执（胶囊码在金属铭牌上逐字刻亮）。 |
+| 导出胶囊 | `Dialog`：胶囊码预填并注明来源，格式是分段 `ToggleButton`（JSON / Markdown / 卡片图 PNG）；`FileChooser.showSaveDialog` 调系统保存框，PNG 用 `Node.snapshot`。入口为详情页、⌘/Ctrl+E、胶囊菜单，以及个人列表的右键菜单。 |
+| 托盘 | `java.awt.SystemTray` + `TrayIcon`（原生菜单），内容是连接状态、即将开启的胶囊（倒计时）和快捷入口；关闭主窗口、使用系统退出命令或从托盘退出都会结束进程。 |
+| 我创建的 / 我收藏的 | 页头头像与个人统计，列表行由 JavaFX 布局节点组成，行首是胶囊快照。右键 `ContextMenu`（复制胶囊码 / 导出 / 删除），Delete 键删除，对话框确认，行收起退场，从实际条数续页。 |
 | 账号设置 / 登录 / 注册 / 关于 | 账号设置用 `TitledPane` 分组 + `GridPane` 两列表单：邮箱只读、昵称（冲突就地提示）、头像十选一、修改密码。「本机」三行：托盘开关、凭据存放位置（java-keyring → 钥匙串 / 凭据管理器 / Secret Service）、本机偏好（`java.util.prefs`）。登录、注册是 `Dialog`。关于页内容同前几端。 |
-| 收藏 | 心形先缩后弹 + 一圈霞色光环扩散；未登录弹「登录后才能收藏」。 |
+| 收藏 | 收藏按钮轻微缩放并更新计数；未登录弹「登录后才能收藏」。 |
 
 **技术栈（实装）**：
-- **语言与界面**：OpenJDK 26.0.1（编译目标 Java 23+，record / sealed / 模式匹配），OpenJFX 25.0.5（FXML + CSS + 3D），ControlsFX 11.2.7；
+- **语言与界面**：OpenJDK 26.0.1（编译目标 Java 23+，使用 record 和模式匹配），OpenJFX 25.0.2（FXML + CSS + 3D）；
 - **网络**：JDK 自带的 `java.net.http.HttpClient`，用一个共享的 `CompletableFuture` 做刷新单飞；
-- **其他**：Jackson 2.21.2 解析 JSON，java-keyring 1.0.4 存凭据（不可用时退回本地 0600 文件），`java.util.prefs` 存本机偏好；
-- **构建与测试**：Gradle Wrapper 9.9.3 + `org.openjfx.javafxplugin:0.1.0`，`PACKAGE=1 ./build` 用 jpackage 打包 macOS `.app`，JUnit 5 + JDK 自带 `HttpServer` 桩测逻辑层（22 项）。
+- **其他**：Jackson 2.21.4 解析 JSON，java-keyring 1.0.4 存凭据（不可用时退回本地 0600 文件），`java.util.prefs` 存本机偏好；
+- **构建与测试**：Maven，`./package-macos` 用 jpackage 打包 macOS `.app`，JUnit 5 + JDK 自带 `HttpServer` 桩测逻辑层（11 项）。
 
 **macOS 实现与设计稿的差异**：
 - 本轮交付 macOS（Apple Silicon）验证版，代码保持跨平台；Windows / Linux 的窗口、菜单、按钮顺序与托盘路径留待后续实机验证。
 - 2.0 头像采用运行时解析 `spec/avatars/v2/*.svg` 构造原生 JavaFX 矢量 `Shape` 的方案，不依赖外部栅格化工具；为遵守「不用紫色」视觉红线，`specter` 头像底色使用冷灰蓝。
-- 搜索框采用自写带清除按钮的 `HBox + TextField`（与 CSS 主题及码点限长直接契合），未引入 ControlsFX `CustomTextField`；通知条使用 ControlsFX `NotificationPane`。
-- 保险箱旋钮整刻度吸附采用顶部指针轻跳视觉反馈，未附加 `AudioClip` 音效。
-- 截图巡检模式为避免触发 macOS 钥匙串授权弹窗并隔离用户配置，使用临时文件与内存偏好；真实菜单栏、托盘、快捷键、拖拽旋转与系统保存框需在本机桌面目视复核。
+- 搜索框采用自写带清除按钮的 `HBox + TextField`（与 CSS 主题及码点限长直接契合），与应用主题共用 JavaFX CSS。
+- 保险箱旋钮使用视觉刻度与吸附反馈。
+- 关闭主窗口即退出应用（设计稿是托盘开着时只隐藏窗口）。
+- 没有做 Debug 截图巡检；读路径经 `:9080` 读取 FastAPI 数据验证，写路径用隔离的 HTTP 测试服务验证。
+- 已在 macOS 验证 3D 拖动方向、关于页响应式布局，以及主窗口、托盘和系统退出。
 
 **动效**：「减少动态效果」读 `Platform.getPreferences().isReducedMotion()`（JavaFX 24+，支持 `HT_MOTION` 覆盖），打开时招牌时刻退为淡入淡出。
 
@@ -356,10 +358,10 @@
 
 1. ✅ 清理（§8），回归测试通过。
 2. ✅ **SwiftUI**：原生组的参考实现（2026-11-29 落地，`desktop/swiftui`，`hello start swiftui`，hello-ui 的「桌面原生」分组；功能 F1–F14、验证记录与签名注意事项见该目录 README）。
-3. **Flutter「时砂」**：macOS 已实现，可用 `hello start flutter` 运行。Windows / Linux 延后。
+3. ✅ **Flutter「时砂」**（2026-12-01）：macOS 已实现，35 项离线测试通过，可用 `hello start flutter` 运行。Windows / Linux 延后。
 4. ✅ **Qt / PySide**「花期」已实现（2026-12-01）。通过 `hello start qt-pyside` 运行，31 项离线单测通过；macOS 与 WSLg 均完成明暗截图和封存、到点开启、导出、删除巡检。
 5. ✅ **WinUI 3**：2026-11-29 提前完成（`desktop/winui3`，`hello start winui3`，远端 Windows 主机构建、远程桌面目视；功能 F1–F14，逻辑层 18 项单测在本机跑，截图巡检含写路径自测，见该目录 README）。
-6. ✅ **JavaFX「旋光」**（2026-12-02，macOS 已实现）：`desktop/javafx`，`hello start javafx` 运行；OpenJDK 26 + OpenJFX 25 + Gradle Wrapper 9.9.3；22 项离线单测与 `jpackage` `.app` 打包通过，完成明暗两套含写路径截图巡检与 FastAPI 日志核对（Windows / Linux 延后，详见该目录 README）。
+6. ✅ **JavaFX「旋光」**（2026-12-02，macOS 已实现）：`desktop/javafx`，`hello start javafx` 运行；OpenJDK 26 + OpenJFX 25 + Maven；11 项离线测试与 `jpackage` `.app` 打包通过，完成 FastAPI 读取流程、隔离写入与 macOS 退出验证（Windows / Linux 延后，详见该目录 README）。
 
 ## 10. 已定事项与待定
 

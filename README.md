@@ -7,7 +7,7 @@ HelloTime Pro 是一个**多技术栈对比学习项目**。围绕同一个业�
 - **10 个后端**：Spring Boot · FastAPI · Gin · Elysia · NestJS · ASP.NET Core · Vapor · Axum · Drogon · Ktor
 - **5 个前端**：Vue 3 · React · Angular · Svelte · Solid
 - **5 套全栈**：Next.js · Nuxt · Spring MVC · Laravel · Rails
-- **6 个桌面端**：Electron · Tauri · SwiftUI · WinUI 3 · Qt/PySide · Flutter
+- **10 个桌面端**：5 个 Web 壳（Electron · Tauri · Wails · pywebview · Deno desktop，内嵌现有前端）+ 5 个原生端（SwiftUI · WinUI 3 · Qt/PySide · Flutter · JavaFX，直接实现时间胶囊）
 - **5 个移动端**：React Native · iOS · Android · Flutter · 微信小程序
 
 所有实现共享同一份 API 契约、同一套设计令牌、同一套验证脚本，但**内部**使用各自技术栈的地道写法（Signals / 组合式 / Hooks / Runes / Compose / SwiftUI / ...），让读者可以在一个仓库里高密度对比差异。
@@ -18,12 +18,12 @@ HelloTime Pro 是一个**多技术栈对比学习项目**。围绕同一个业�
 
 - 这不是一个应用，而是**一组等价实现**。从任何一个入手都可以完整跑起来。
 - 规范在 `spec/` 下。**代码只是规范的投影**；有歧义先改 spec 再改代码。
-- 每个实现自带 `./run` / `./build` / `./test` 三个脚本（唯一例外：`desktop/flutter` 的构建脚本叫 `build.sh`，因为 Flutter 硬性占用 `build/` 目录名）。脚本只支持 **macOS / Linux**。
+- 每个实现自带 `./run` / `./build` / `./test` 三个脚本。脚本只支持 **macOS / Linux**。
 - 默认数据库是 **PostgreSQL**；所有实现也支持 **SQLite**，通过 `DB_DRIVER` 环境变量切换。
 - 建表 / 灌数据由 `./scripts/db` 统一负责，**后端自己不做任何数据库维护**。
 - 10 个后端都遵循 `:29xxx` 端口段，前端通过 `:9080` 代理统一访问当前选中后端。
 - 5 个全栈各自独立运行（`:7177..7182`），不走代理。
-- 11 个桌面 / 移动客户端是**纯 API 消费者**：复用已绿的后端与 `/api/v1` 契约，不新增任何后端或数据库代码。
+- 15 个桌面 / 移动客户端是**纯 API 消费者**：复用已绿的后端与 `/api/v1` 契约，不新增任何后端或数据库代码。
 - 质量门槛是外部黑盒的：**104 条契约用例** + **25 条 Playwright UI 冒烟**。
 
 ## 我是新读者，从哪儿开始
@@ -99,7 +99,7 @@ HelloTimePro/
 ├── backends/          # 10 个后端实现
 ├── frontends/         # 5 个前端实现
 ├── fullstacks/        # 5 套全栈实现
-├── desktop/           # 6 个桌面客户端
+├── desktop/           # 10 个桌面客户端（5 个 Web 壳 + 5 个原生端）
 ├── mobile/            # 5 个移动客户端
 ├── verification/      # 契约验证 + UI 冒烟脚本
 ├── scripts/           # hello CLI + db 维护 + 各端令牌 codegen + dev-manager Web UI
@@ -165,6 +165,7 @@ HelloTime Pro 是 [HelloTimeByClaude](https://github.com/<owner>/HelloTimeByClau
 | M0 设计与基础设施 · M1 参考栈 · M2 第一批扩散 | ✅ 已验收 |
 | M3 全面扩散（20 个 Web 实现全绿） | ✅ 已验收（2026-06-13） |
 | M5 全端扩散（6 桌面 + 5 移动） | ✅ 已验收（2026-07-06） |
+| M6 桌面端重构（5 个 Web 壳 + 5 个原生端） | ✅ 主线完成（2026-12-02；Flutter / JavaFX 的 Windows、Linux 版延后） |
 | M4 打磨与发布 | 🔄 进行中 |
 
 - 20 个后端 / 全栈实现均通过 **PostgreSQL + SQLite 双驱动契约 104/104**；前端与全栈均通过 **UI 冒烟 25/25**。
