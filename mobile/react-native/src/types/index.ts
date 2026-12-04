@@ -185,3 +185,18 @@ export class ApiError extends Error {
     this.details = details;
   }
 }
+
+export interface PlazaStats {
+  counts: Record<PlazaFilter, number>;
+  farthestOpenAt: string | null;
+  nextOpenAt: string | null;
+}
+
+export interface MyStats {
+  created: number;
+  opened: number;
+  unopened: number;
+  inPlaza: number;
+  favoritesReceived: number;
+  favoritesGiven: number;
+}

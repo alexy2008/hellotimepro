@@ -1,14 +1,3 @@
-// ============================================================
-// API 客户端：统一拼接 URL、解响应包装、自动 refresh
-// 移植自 frontends/react-ts/src/api/client.ts。
-//
-// 唯一改动：BASE 从 ""（Web 走 Vite 代理）改为 API_BASE（RN 直打后端 :9080）。
-// 其余（refresh 单飞 + 401 重放 + Envelope 解包 + 端点封装）逐字保留。
-//
-// - access token 存内存（auth store）；refresh token 同样存 store + AsyncStorage
-// - access token 缺失 / 过期时，会触发一次 refresh + 重放
-// ============================================================
-
 import { ApiError, type Envelope } from "@/types";
 import { API_BASE } from "./config";
 
@@ -22,6 +11,7 @@ interface RequestOptions extends Omit<RequestInit, "body"> {
 }
 
 // 这两个回调由 auth store 注册，避免循环依赖
+let getSession: () => number = () => 0;
 let getAccessToken: () => string | null = () => null;
 let getRefreshToken: () => string | null = () => null;
 let onTokensRefreshed: (accessToken: string, refreshToken: string) => void =
@@ -29,25 +19,28 @@ let onTokensRefreshed: (accessToken: string, refreshToken: string) => void =
 let onAuthLost: () => void = () => {};
 
 export function configureApi(opts: {
+  getSession: () => number;
   getAccessToken: () => string | null;
   getRefreshToken: () => string | null;
   onTokensRefreshed: (a: string, r: string) => void;
   onAuthLost: () => void;
 }) {
+  getSession = opts.getSession;
   getAccessToken = opts.getAccessToken;
   getRefreshToken = opts.getRefreshToken;
   onTokensRefreshed = opts.onTokensRefreshed;
   onAuthLost = opts.onAuthLost;
 }
 
-let refreshing: Promise<string | null> | null = null;
+let refreshing: { token: string; request: Promise<string | null> } | null = null;
 
 async function tryRefresh(): Promise<string | null> {
-  if (refreshing) return refreshing;
   const refreshToken = getRefreshToken();
   if (!refreshToken) return null;
 
-  refreshing = (async () => {
+  if (refreshing?.token === refreshToken) return refreshing.request;
+
+  const refresh = (async () => {
     try {
       const res = await fetch(`${BASE}/api/v1/auth/refresh`, {
         method: "POST",
@@ -58,6 +51,7 @@ async function tryRefresh(): Promise<string | null> {
         accessToken: string;
         refreshToken: string;
       }>;
+      if (getRefreshToken() !== refreshToken) return null;
       if (!res.ok || !env.success || !env.data) {
         onAuthLost();
         return null;
@@ -65,14 +59,14 @@ async function tryRefresh(): Promise<string | null> {
       onTokensRefreshed(env.data.accessToken, env.data.refreshToken);
       return env.data.accessToken;
     } catch {
-      onAuthLost();
       return null;
     } finally {
-      refreshing = null;
+      if (refreshing?.token === refreshToken) refreshing = null;
     }
   })();
 
-  return refreshing;
+  refreshing = { token: refreshToken, request: refresh };
+  return refresh;
 }
 
 async function accessTokenForRequest(useAuth: boolean): Promise<string | null> {
@@ -105,7 +99,9 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   if (opts.body !== undefined) headers["Content-Type"] = "application/json";
 
   const useAuth = opts.auth ?? true;
+  const session = getSession();
   const accessToken = await accessTokenForRequest(useAuth);
+  if (useAuth && session !== getSession()) throw new ApiError("会话已变更", 401, "UNAUTHORIZED");
   if (accessToken) {
     headers["Authorization"] = `Bearer ${accessToken}`;
   }
@@ -115,6 +111,8 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
     headers,
     body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
   });
+
+  if (useAuth && session !== getSession()) throw new ApiError("会话已变更", 401, "UNAUTHORIZED");
 
   if (res.status === 204) {
     return undefined as T;
@@ -130,8 +128,9 @@ async function request<T>(path: string, opts: RequestOptions = {}): Promise<T> {
   if (!res.ok || !env.success) {
     // 401 → 自动 refresh + 重放。覆盖 access token 过期、缺失、无效等恢复场景。
     if (shouldTryRefresh(res, env, useAuth, opts._retry)) {
-      const newAt = await tryRefresh();
-      if (newAt) {
+      const current = getAccessToken();
+      const newAt = current && current !== accessToken ? current : await tryRefresh();
+      if (newAt && session === getSession()) {
         return request<T>(path, { ...opts, _retry: true });
       }
     }
@@ -160,6 +159,8 @@ import type {
   LoginRequest,
   PaginatedCapsules,
   PlazaQuery,
+  PlazaStats,
+  MyStats,
   RegisterRequest,
   UpdateProfileRequest,
   ChangePasswordRequest,
@@ -219,10 +220,15 @@ export const api = {
   // ---- 胶囊
   createCapsule: (body: CreateCapsuleRequest) =>
     request<CapsuleDetail>("/api/v1/capsules", { method: "POST", body }),
-  capsuleByCode: (code: string) =>
+  capsuleByCode: (code: string, signal?: AbortSignal) =>
     request<CapsuleDetail>(`/api/v1/capsules/${encodeURIComponent(code)}`, {
-      auth: true,
+      auth: true, signal,
     }),
+
+  myStats: () => request<MyStats>("/api/v1/me/stats"),
+  plazaStats: (q: string) => request<PlazaStats>(
+    `/api/v1/plaza/stats${q ? `?q=${encodeURIComponent(q)}` : ""}`, { auth: false },
+  ),
 
   // ---- 广场
   plaza: (q: PlazaQuery = {}) => {

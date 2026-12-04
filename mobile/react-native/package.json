@@ -1,7 +1,7 @@
 {
   "name": "hellotime-pro-react-native",
   "main": "expo-router/entry",
-  "version": "0.1.0",
+  "version": "2.0.0",
   "description": "HelloTime Pro · React Native (Expo) 移动端实现",
   "dependencies": {
     "@expo-google-fonts/inter": "^0.4.2",
@@ -35,7 +35,7 @@
     "typescript": "~6.0.3"
   },
   "scripts": {
-    "gen:tokens": "node ../../scripts/gen-tokens-rn",
+    "gen:tokens": "node scripts/gen-tokens.mjs",
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",

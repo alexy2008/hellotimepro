@@ -1,0 +1,41 @@
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: tab-plaza
+    timeout: 35000
+- tapOn:
+    id: tab-plaza
+- assertVisible: "广场概览"
+- tapOn:
+    id: skin-paper
+- takeScreenshot: ${EVIDENCE}/paper
+- tapOn:
+    id: theme-toggle
+- takeScreenshot: ${EVIDENCE}/paper-switched
+- tapOn:
+    id: skin-amber
+- takeScreenshot: ${EVIDENCE}/amber
+- tapOn:
+    id: theme-toggle
+- takeScreenshot: ${EVIDENCE}/amber-switched
+- tapOn:
+    id: code-input
+- inputText: "plaz"
+- tapOn:
+    id: skin-paper
+- tapOn:
+    id: code-input
+- inputText: "a430"
+- extendedWaitUntil:
+    visible:
+      id: capsule-detail
+    timeout: 12000
+- assertVisible:
+    id: countdown
+- assertNotVisible:
+    id: detail-content
+- tapOn:
+    id: skin-amber
+- assertVisible:
+    id: countdown

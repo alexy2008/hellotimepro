@@ -4,11 +4,12 @@
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
 import { useRouter } from "expo-router";
+import { ThemeToggle } from "@/components/chrome";
 import { api } from "@/api/client";
 import { API_BASE } from "@/api/config";
 import type { HealthData, StackItem } from "@/types";
-import { fontSize, radius, space, usePalette } from "@/theme";
-import { Alert, Card, Screen, T } from "@/components/ui";
+import { fontSize, space, usePalette } from "@/theme";
+import { Alert, Button, Card, Screen, T } from "@/components/ui";
 import { RemoteSvg } from "@/components/media";
 
 const MOBILE_STACK: StackItem[] = [
@@ -18,10 +19,7 @@ const MOBILE_STACK: StackItem[] = [
 ];
 
 const MOBILE_SUMMARY =
-  "基于 Expo（SDK 56）+ React Native + TypeScript：Expo Router 文件式路由驱动底部 Tab Bar 导航，" +
-  "Zustand 做轻量状态管理，业务逻辑（JWT 刷新 / 收藏计数 / 胶囊开启判定）与类型契约直接复用 Web React 前端。" +
-  "与之对照，frontends/react-ts 把同一套 store/api/types 渲染成 DOM，而本端渲染成原生组件 —— " +
-  "即「Web React vs Native React」：逻辑/令牌共享，视图层分叉。设计令牌经 codegen 从 tokens.json 落地为 RN 的 tokens.ts。";
+  "Expo Router 管理四个底部入口与胶囊详情栈，Zustand 保存会话、广场与列表状态。时笺和琥珀从项目 2.0 语义令牌生成原生颜色与圆角，两种选时器共用同一份开启时间。";
 
 function resolveIcon(u: string): string {
   return u.startsWith("http") ? u : `${API_BASE}${u}`;
@@ -36,7 +34,7 @@ function IconRow({ items }: { items: StackItem[] }) {
           {it.iconUrl ? (
             <RemoteSvg uri={resolveIcon(it.iconUrl)} size={40} />
           ) : (
-            <View style={{ width: 40, height: 40, backgroundColor: pal.surface[2], borderRadius: radius.md }} />
+            <View style={{ width: 40, height: 40, backgroundColor: pal.surface[2], borderRadius: pal.radius.md }} />
           )}
           <T tone="muted" size={fontSize.xs} mono>
             {it.name}
@@ -53,7 +51,9 @@ export default function AboutScreen() {
   const [health, setHealth] = useState<HealthData | null>(null);
   const [connected, setConnected] = useState<boolean | null>(null);
 
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
+    setConnected(null);
     let alive = true;
     api
       .health()
@@ -69,7 +69,7 @@ export default function AboutScreen() {
     return () => {
       alive = false;
     };
-  }, []);
+  }, [attempt]);
 
   const pal = usePalette();
   const backendItems = health
@@ -79,14 +79,18 @@ export default function AboutScreen() {
       })
     : [];
   const backendFramework = health?.stack.items.find((it) => it.role === "framework")?.name ?? "—";
-  const dot = connected === true ? pal.success.solid : connected === false ? pal.danger.solid : pal.text.muted;
+  const dot = connected === true ? pal.success.fg : connected === false ? pal.danger.fg : pal.text.muted;
 
   return (
     <Screen scroll contentStyle={{ gap: space[6] }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
       <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} hitSlop={8}>
         <T tone="signal">‹ 返回</T>
       </Pressable>
+        <ThemeToggle />
+      </View>
 
+      {connected === false ? <Button title="重试后端连接" variant="ghost" onPress={() => setAttempt((n) => n + 1)} /> : null}
       <T display weight="700" size={fontSize["3xl"]}>
         关于 <T display weight="700" size={fontSize["3xl"]} tone="signal">HelloTime Pro</T>
       </T>
@@ -128,7 +132,7 @@ export default function AboutScreen() {
       <View style={{ flexDirection: "row", alignItems: "center", gap: space[2], flexWrap: "wrap" }}>
         <View style={{ width: 8, height: 8, borderRadius: 4, backgroundColor: dot }} />
         <T tone="muted" size={fontSize.sm}>
-          后端 {connected === true ? "在线" : connected === false ? "离线" : "连接中…"} · {backendFramework} · License: MIT
+          后端 {connected === true ? "在线" : connected === false ? "离线" : "连接中…"} · {backendFramework}{health ? ` · v${health.version}` : ""} · License: MIT
         </T>
       </View>
     </Screen>

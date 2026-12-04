@@ -17,12 +17,12 @@ import {
 } from "@expo-google-fonts/inter";
 import { useAuth } from "@/stores/auth";
 import { useTheme } from "@/stores/theme";
-import { tokens } from "@/theme";
+import { usePalette } from "@/theme";
 
 SplashScreen.preventAutoHideAsync();
 
 export default function RootLayout() {
-  const [fontsLoaded] = useFonts({
+  const [fontsLoaded, fontError] = useFonts({
     Orbitron_500Medium,
     Orbitron_700Bold,
     Inter_400Regular,
@@ -35,14 +35,14 @@ export default function RootLayout() {
   const hydrateTheme = useTheme((s) => s.hydrate);
   const authHydrated = useAuth((s) => s.hydrated);
   const themeHydrated = useTheme((s) => s.hydrated);
-  const mode = useTheme((s) => s.mode);
+  const pal = usePalette();
 
   useEffect(() => {
     void hydrateAuth();
     void hydrateTheme();
   }, [hydrateAuth, hydrateTheme]);
 
-  const ready = fontsLoaded && authHydrated && themeHydrated;
+  const ready = (fontsLoaded || !!fontError) && authHydrated && themeHydrated;
 
   useEffect(() => {
     if (ready) void SplashScreen.hideAsync();
@@ -50,12 +50,10 @@ export default function RootLayout() {
 
   if (!ready) return null;
 
-  const pal = tokens.semantic[mode];
-
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-        <StatusBar style={mode === "dark" ? "light" : "dark"} />
+        <StatusBar style={pal.mode === "dark" ? "light" : "dark"} />
         <Stack
           screenOptions={{
             headerShown: false,

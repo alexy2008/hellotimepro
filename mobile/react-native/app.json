@@ -2,12 +2,12 @@
   "expo": {
     "name": "HelloTime Pro",
     "slug": "hellotime-pro-rn",
-    "version": "0.1.0",
+    "version": "2.0.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
     "scheme": "hellotimepro",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#06060C",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#f3efe5",
     "ios": {
       "bundleIdentifier": "pro.hellotime.rn",
       "supportsTablet": true,
@@ -21,7 +21,7 @@
       "package": "pro.hellotime.rn",
       "usesCleartextTraffic": true,
       "adaptiveIcon": {
-        "backgroundColor": "#06060C",
+        "backgroundColor": "#f3efe5",
         "foregroundImage": "./assets/images/android-icon-foreground.png",
         "backgroundImage": "./assets/images/android-icon-background.png",
         "monochromeImage": "./assets/images/android-icon-monochrome.png"
@@ -37,7 +37,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#06060C",
+          "backgroundColor": "#f3efe5",
           "image": "./assets/images/splash-icon.png",
           "imageWidth": 120
         }

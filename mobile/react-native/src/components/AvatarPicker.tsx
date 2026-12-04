@@ -3,7 +3,7 @@
 
 import { Pressable, ScrollView, View } from "react-native";
 import type { Avatar as AvatarT } from "@/types";
-import { radius, space, usePalette } from "@/theme";
+import { space, usePalette } from "@/theme";
 import { Avatar } from "./media";
 
 interface Props {
@@ -21,17 +21,21 @@ export function AvatarPicker({ avatars, value, onChange }: Props) {
         return (
           <Pressable
             key={a.id}
+            testID={`avatar-${a.id}`}
+            accessibilityRole="radio"
+            accessibilityLabel={a.name}
+            accessibilityState={{ checked: selected }}
             onPress={() => onChange(a.id)}
             style={{
               padding: 3,
-              borderRadius: radius.full,
+              borderRadius: pal.skin === "paper" ? pal.radius.sm : pal.radius.full,
               borderWidth: 2,
-              borderColor: selected ? pal.brand.primary : "transparent",
+              borderColor: selected ? pal.signal.primary : "transparent",
             }}
           >
             <View
               style={
-                selected
+                selected && pal.skin === "amber"
                   ? { shadowColor: pal.brand.primary, shadowOpacity: 0.6, shadowRadius: 10, shadowOffset: { width: 0, height: 0 } }
                   : undefined
               }

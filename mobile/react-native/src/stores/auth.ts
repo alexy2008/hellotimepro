@@ -16,6 +16,7 @@ interface AuthState {
   accessToken: string | null;
   refreshToken: string | null;
   hydrated: boolean;
+  session: number;
   hydrate: () => Promise<void>;
   setTokens: (t: AuthTokens) => void;
   patchTokens: (accessToken: string, refreshToken: string) => void;
@@ -30,8 +31,13 @@ interface PersistShape {
   refreshToken: string | null;
 }
 
-function persist(s: PersistShape) {
-  AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(s)).catch(() => {});
+let storage = Promise.resolve();
+let loadingUser: { session: number; request: Promise<void> } | null = null;
+
+function persist(s: PersistShape | null) {
+  storage = storage.then(() => s
+    ? AsyncStorage.setItem(STORAGE_KEY, JSON.stringify(s))
+    : AsyncStorage.removeItem(STORAGE_KEY)).catch(() => {});
 }
 
 export const useAuth = create<AuthState>()((set, get) => ({
@@ -39,6 +45,7 @@ export const useAuth = create<AuthState>()((set, get) => ({
   accessToken: null,
   refreshToken: null,
   hydrated: false,
+  session: 0,
 
   hydrate: async () => {
     try {
@@ -60,6 +67,7 @@ export const useAuth = create<AuthState>()((set, get) => ({
 
   setTokens: (t) => {
     set({
+      session: get().session + 1,
       user: t.user,
       accessToken: t.accessToken,
       refreshToken: t.refreshToken,
@@ -75,8 +83,8 @@ export const useAuth = create<AuthState>()((set, get) => ({
 
   logout: async (callServer = true) => {
     const rt = get().refreshToken;
-    set({ user: null, accessToken: null, refreshToken: null });
-    AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
+    set({ session: get().session + 1, user: null, accessToken: null, refreshToken: null });
+    persist(null);
 
     if (callServer && rt) {
       try {
@@ -87,28 +95,26 @@ export const useAuth = create<AuthState>()((set, get) => ({
     }
   },
 
-  refreshMe: async () => {
-    try {
-      const me = await api.me();
+  refreshMe: () => {
+    const session = get().session;
+    if (loadingUser?.session === session) return loadingUser.request;
+    const request = api.me().then((me) => {
+      if (get().session !== session) return;
       set({ user: me });
       persist({ user: me, refreshToken: get().refreshToken });
-    } catch {
-      // me 拿不到通常是 token 已失效；保持现状由 401 路径接管
-    }
+    }).catch(() => {}).finally(() => {
+      if (loadingUser?.session === session) loadingUser = null;
+    });
+    loadingUser = { session, request };
+    return request;
   },
 }));
 
 // 把 store 注入到 api client（一次性配置）
 configureApi({
+  getSession: () => useAuth.getState().session,
   getAccessToken: () => useAuth.getState().accessToken,
   getRefreshToken: () => useAuth.getState().refreshToken,
   onTokensRefreshed: (a, r) => useAuth.getState().patchTokens(a, r),
-  onAuthLost: () => {
-    useAuth.setState({
-      user: null,
-      accessToken: null,
-      refreshToken: null,
-    });
-    AsyncStorage.removeItem(STORAGE_KEY).catch(() => {});
-  },
+  onAuthLost: () => { void useAuth.getState().logout(false); },
 });

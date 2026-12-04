@@ -1,0 +1,50 @@
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: tab-plaza
+    timeout: 35000
+- tapOn:
+    id: tab-create
+- assertVisible:
+    id: confirm-dialog
+- tapOn:
+    id: confirm-cancel
+- assertVisible:
+    id: tab-plaza
+- tapOn:
+    id: tab-create
+- tapOn:
+    id: confirm-ok
+- extendedWaitUntil:
+    visible:
+      id: login-email
+    timeout: 12000
+- tapOn:
+    id: auth-register
+- extendedWaitUntil:
+    visible:
+      id: reg-email
+    timeout: 12000
+- tapOn:
+    id: reg-email
+- inputText: ${TEST_EMAIL}
+- tapOn:
+    id: reg-nickname
+- inputText: ${TEST_NICKNAME}
+- tapOn:
+    id: reg-password
+- inputText: ${TEST_PASSWORD}
+- hideKeyboard
+- tapOn:
+    id: reg-submit
+- extendedWaitUntil:
+    visible:
+      id: create-title
+    timeout: 18000
+- runFlow:
+    when:
+      visible: "以后"
+    commands:
+      - tapOn: "以后"
+- runFlow: _create-capsule.yaml

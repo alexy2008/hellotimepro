@@ -4,6 +4,7 @@
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, View } from "react-native";
 import { useRouter } from "expo-router";
+import { ThemeToggle } from "@/components/chrome";
 import { api } from "@/api/client";
 import { useAuth } from "@/stores/auth";
 import { ApiError, type Avatar } from "@/types";
@@ -43,14 +44,19 @@ function SettingsForm() {
   }, [user]);
 
   async function saveProfile() {
+    if (profileBusy) return;
     setProfileMsg(null);
+    if (!/^[\p{L}\p{N}_-]{2,20}$/u.test(nickname.trim())) {
+      setProfileMsg({ type: "danger", text: "昵称须为 2–20 位字母、数字、下划线或连字符" });
+      return;
+    }
     setProfileBusy(true);
     try {
       const patch: { nickname?: string; avatarId?: string } = {};
-      if (user && nickname !== user.nickname) patch.nickname = nickname.trim();
+      if (user && nickname.trim() !== user.nickname) patch.nickname = nickname.trim();
       if (user && avatarId && avatarId !== user.avatarId) patch.avatarId = avatarId;
       if (Object.keys(patch).length === 0) {
-        setProfileMsg({ type: "info", text: "没有改动" });
+        setProfileMsg({ type: "info", text: "没有需要保存的修改" });
         return;
       }
       await api.updateProfile(patch);
@@ -72,13 +78,8 @@ function SettingsForm() {
     setPwdBusy(true);
     try {
       await api.changePassword({ currentPassword: oldPwd, newPassword: newPwd });
-      setPwdMsg({ type: "success", text: "密码已更新，3 秒后将自动登出。" });
-      setOldPwd("");
-      setNewPwd("");
-      setConfirmPwd("");
-      setTimeout(() => {
-        void logout(false).then(() => router.replace("/login"));
-      }, 3000);
+      router.replace({ pathname: "/login", params: { redirect: "/settings", notice: "密码已更新，请重新登录" } });
+      void logout(false);
     } catch (e) {
       setPwdMsg({ type: "danger", text: e instanceof ApiError ? e.message : "修改失败" });
     } finally {
@@ -88,9 +89,12 @@ function SettingsForm() {
 
   return (
     <Screen scroll contentStyle={{ gap: space[5] }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between", alignItems: "center" }}>
       <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/me"))} hitSlop={8}>
         <T tone="signal">‹ 返回</T>
       </Pressable>
+        <ThemeToggle />
+      </View>
       <T display weight="700" size={fontSize["2xl"]}>
         账号设置
       </T>
@@ -103,7 +107,7 @@ function SettingsForm() {
           <Input value={user?.email ?? ""} editable={false} />
         </Field>
         <Field label="昵称">
-          <Input value={nickname} onChangeText={setNickname} maxLength={20} />
+          <Input testID="profile-nickname" value={nickname} onChangeText={setNickname} />
         </Field>
         <Field label="头像">
           <AvatarPicker avatars={avatars} value={avatarId} onChange={setAvatarId} />
@@ -120,7 +124,7 @@ function SettingsForm() {
               }
             }}
           />
-          <Button title={profileBusy ? "保存中…" : "保存更改"} onPress={saveProfile} disabled={profileBusy} />
+          <Button testID="profile-submit" title={profileBusy ? "保存中…" : "保存更改"} onPress={saveProfile} disabled={profileBusy} />
         </View>
       </Card>
 
@@ -129,17 +133,17 @@ function SettingsForm() {
           修改密码
         </T>
         <Field label="当前密码">
-          <Input value={oldPwd} onChangeText={setOldPwd} secureTextEntry />
+          <Input testID="oldPwd" value={oldPwd} onChangeText={setOldPwd} secureTextEntry />
         </Field>
         <Field label="新密码" hint="至少 8 位且需含字母和数字；保存后所有 refresh token 会被吊销。">
-          <Input value={newPwd} onChangeText={setNewPwd} secureTextEntry />
+          <Input testID="newPwd" value={newPwd} onChangeText={setNewPwd} secureTextEntry />
         </Field>
         <Field label="确认新密码">
-          <Input value={confirmPwd} onChangeText={setConfirmPwd} secureTextEntry />
+          <Input testID="confirmPwd" value={confirmPwd} onChangeText={setConfirmPwd} secureTextEntry />
         </Field>
         {pwdMsg ? <Alert variant={pwdMsg.type}>{pwdMsg.text}</Alert> : null}
         <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
-          <Button title={pwdBusy ? "更新中…" : "更新密码"} onPress={changePassword} disabled={pwdBusy} />
+          <Button testID="password-submit" title={pwdBusy ? "更新中…" : "更新密码"} onPress={changePassword} disabled={pwdBusy} />
         </View>
       </Card>
     </Screen>

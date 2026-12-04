@@ -1,181 +1,110 @@
-// 我的：合并 frontends/react-ts 的 MeCreated / MeFavorites + 资料汇总（移动 hub）。
-// 资料卡（头像/昵称/邮箱 + 设置/登出）+ 我创建的/我收藏的 分段 + 列表 + 分页。门禁。
-
-import { useEffect, useState } from "react";
-import { Alert, Pressable, ScrollView, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useCallback, useRef, useState } from "react";
+import { ScrollView, View } from "react-native";
+import { useFocusEffect, useRouter } from "expo-router";
 import { useAuth } from "@/stores/auth";
 import { useCapsule } from "@/stores/capsule";
-import { fmtNumber } from "@/utils/format";
-import { fontSize, radius, space, usePalette } from "@/theme";
-import { Button, Card, Screen, T } from "@/components/ui";
+import type { CapsuleListItem, MyStats } from "@/types";
+import { fontSize, space } from "@/theme";
+import { Alert, Button, Card, Screen, T } from "@/components/ui";
 import { ScreenHeader, ThemeToggle } from "@/components/chrome";
-import { AuthGate } from "@/components/AuthGate";
+import { AuthGate, ConfirmDialog } from "@/components/AuthGate";
 import { Avatar } from "@/components/media";
 import { CapsuleList } from "@/components/CapsuleList";
-import { Pagination } from "@/components/Pagination";
 
-type Tab = "created" | "favorites";
+const METRICS: [keyof MyStats, string][] = [
+  ["created", "创建"], ["opened", "已开启"], ["unopened", "封存中"],
+  ["inPlaza", "已公开"], ["favoritesReceived", "收到收藏"], ["favoritesGiven", "我的收藏"],
+];
 
 function MeHub() {
-  const pal = usePalette();
   const router = useRouter();
   const user = useAuth((s) => s.user);
   const logout = useAuth((s) => s.logout);
+  const { mine, favorites, stats, statsError, fetchList, fetchStats, deleteCapsule } = useCapsule();
+  const [tab, setTab] = useState<"mine" | "favorites">("mine");
+  const [candidate, setCandidate] = useState<CapsuleListItem | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [notice, setNotice] = useState<{ error: boolean; text: string } | null>(null);
+  const locked = useRef(false);
 
-  const mine = useCapsule((s) => s.mine);
-  const favorites = useCapsule((s) => s.favorites);
-  const fetchMine = useCapsule((s) => s.fetchMine);
-  const fetchFavorites = useCapsule((s) => s.fetchFavorites);
-  const deleteCapsule = useCapsule((s) => s.deleteCapsule);
+  useFocusEffect(useCallback(() => {
+    void fetchList(tab);
+    void fetchStats();
+  }, [tab, fetchList, fetchStats]));
 
-  const [tab, setTab] = useState<Tab>("created");
-
-  useEffect(() => {
-    if (tab === "created") void fetchMine(1);
-    else void fetchFavorites(1);
-  }, [tab, fetchMine, fetchFavorites]);
-
-  function withdraw(id: string) {
-    Alert.alert("撤回胶囊", "确认撤回？此操作不可恢复。", [
-      { text: "取消", style: "cancel" },
-      {
-        text: "撤回",
-        style: "destructive",
-        onPress: () => {
-          deleteCapsule(id).catch((e) =>
-            Alert.alert("撤回失败", e instanceof Error ? e.message : "请稍后重试"),
-          );
-        },
-      },
-    ]);
+  async function remove(item: CapsuleListItem) {
+    if (locked.current) return;
+    locked.current = true;
+    setDeleting(true);
+    setNotice(null);
+    try {
+      await deleteCapsule(item.id);
+      setNotice({ error: false, text: `已删除《${item.title}》` });
+    } catch {
+      setNotice({ error: true, text: "删除失败，请稍后重试" });
+    } finally {
+      locked.current = false;
+      setDeleting(false);
+    }
   }
 
-  function doLogout() {
-    Alert.alert("登出", "确认登出当前账号？", [
-      { text: "取消", style: "cancel" },
-      {
-        text: "登出",
-        style: "destructive",
-        onPress: () => {
-          void logout().then(() => router.replace("/"));
-        },
-      },
-    ]);
-  }
-
-  const slice = tab === "created" ? mine : favorites;
-
+  const slice = tab === "mine" ? mine : favorites;
   return (
     <Screen>
       <ScreenHeader title="我的空间" right={<ThemeToggle />} />
-      <ScrollView contentContainerStyle={{ padding: space[4], gap: space[4], paddingBottom: space[16] }}>
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: space[4], gap: space[4], paddingBottom: space[8] }}>
         <Card style={{ flexDirection: "row", alignItems: "center", gap: space[3] }}>
-          <Avatar avatarId={user?.avatarId} size={56} />
+          <Avatar avatarId={user?.avatarId} size={52} />
           <View style={{ flex: 1 }}>
-            <T weight="700" size={fontSize.lg}>
-              {user?.nickname ?? "—"}
-            </T>
-            <T tone="muted" size={fontSize.sm}>
-              {user?.email ?? ""}
-            </T>
+            <T display size={fontSize.lg}>{user?.nickname}</T>
+            <T tone="secondary">{user?.email}</T>
           </View>
         </Card>
-
-        <View style={{ flexDirection: "row", gap: space[3] }}>
-          <Button title="账号设置" variant="ghost" onPress={() => router.push("/settings")} style={{ flex: 1 }} />
-          <Button title="登出" variant="danger" onPress={doLogout} style={{ flex: 1 }} />
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: space[2] }}>
+          <Button title="账号设置" variant="ghost" onPress={() => router.push("/settings")} />
+          <Button title="登出" testID="logout" variant="ghost" onPress={() => { router.replace("/"); void logout(); }} />
         </View>
-
-        <View
-          style={{
-            flexDirection: "row",
-            backgroundColor: pal.surface[2],
-            borderRadius: radius.md,
-            padding: 3,
-            gap: 3,
-          }}
-        >
-          {(
-            [
-              { key: "created", label: "💾 我创建的" },
-              { key: "favorites", label: "♥ 我收藏的" },
-            ] as Array<{ key: Tab; label: string }>
-          ).map((t) => {
-            const active = t.key === tab;
-            return (
-              <Pressable
-                key={t.key}
-                onPress={() => setTab(t.key)}
-                style={{
-                  flex: 1,
-                  paddingVertical: space[2],
-                  borderRadius: radius.sm,
-                  backgroundColor: active ? pal.brand.primary : "transparent",
-                  alignItems: "center",
-                }}
-              >
-                <T size={fontSize.sm} style={{ color: active ? pal.brand.on : pal.text.secondary }} weight="600">
-                  {t.label}
-                </T>
-              </Pressable>
-            );
-          })}
+        {stats ? <Card style={{ gap: space[2] }}>
+          <T display size={fontSize.lg}>个人统计</T>
+          <View style={{ flexDirection: "row", flexWrap: "wrap", rowGap: space[3] }}>
+            {METRICS.map(([id, label]) => <View key={id} testID={`me-stat-${id}`} style={{ width: "33.3%" }}>
+              <T tone="accent" mono weight="700">{stats[id]}</T><T tone="secondary" size={fontSize.sm}>{label}</T>
+            </View>)}
+          </View>
+        </Card> : null}
+        {statsError ? <Button title="重试个人统计" variant="ghost" onPress={() => void fetchStats()} /> : null}
+        <View style={{ flexDirection: "row", gap: space[2] }}>
+          <Button title="我创建的" testID="me-created" variant={tab === "mine" ? "primary" : "ghost"} onPress={() => setTab("mine")} style={{ flex: 1 }} />
+          <Button title="我收藏的" testID="me-favorites" variant={tab === "favorites" ? "primary" : "ghost"} onPress={() => setTab("favorites")} style={{ flex: 1 }} />
         </View>
-
-        <T tone="muted" size={fontSize.sm}>
-          共 {slice.pagination?.total ?? 0} 条
-        </T>
-
-        {tab === "created" ? (
-          <CapsuleList
-            items={mine.items}
-            loading={mine.loading}
-            showCreator={false}
-            hideFavorite
-            emptyHint={
-              <View style={{ alignItems: "center", paddingVertical: space[10], gap: space[3] }}>
-                <T size={36}>📭</T>
-                <T tone="muted">还没有创建任何胶囊</T>
-                <Button title="去创建一个" size="sm" onPress={() => router.push("/create")} />
-              </View>
-            }
-            cardSlot={(c) =>
-              c.isOpened ? (
-                <T style={{ color: pal.favorite.active }}>♥ {fmtNumber(c.favoriteCount)}</T>
-              ) : (
-                <Button title="撤回" variant="danger" size="sm" onPress={() => withdraw(c.id)} />
-              )
-            }
-          />
-        ) : (
-          <CapsuleList
-            items={favorites.items}
-            loading={favorites.loading}
-            emptyHint={
-              <View style={{ alignItems: "center", paddingVertical: space[10], gap: space[3] }}>
-                <T size={36}>🗂</T>
-                <T tone="muted">还没有收藏任何胶囊 —— 去广场看看？</T>
-                <Button title="去广场" variant="ghost" size="sm" onPress={() => router.push("/")} />
-              </View>
-            }
-          />
-        )}
-
-        <Pagination
-          page={slice.page}
-          totalPages={slice.pagination?.totalPages ?? 0}
-          onChange={(p) => (tab === "created" ? fetchMine(p) : fetchFavorites(p))}
-        />
+        {notice ? <Alert variant={notice.error ? "danger" : "success"}>{notice.text}</Alert> : null}
+        {slice.error ? <View testID="list-error" style={{ gap: space[2] }}>
+          <Alert variant="danger">{slice.error}</Alert>
+          <Button title="重试" testID="list-retry" onPress={() => void fetchList(tab, slice.items.length ? "repair" : "reset")} />
+        </View> : null}
+        {slice.items.length || !slice.error ? <CapsuleList items={slice.items} loading={slice.loading}
+          hideFavorite={tab === "mine"} showCreator={tab !== "mine"}
+          emptyHint={<View testID="list-empty" style={{ gap: space[3] }}>
+            <T tone="muted">{tab === "mine" ? "还没有创建任何胶囊" : "还没有收藏任何胶囊"}</T>
+            <Button title={tab === "mine" ? "写一枚胶囊" : "去广场"} variant="ghost"
+              onPress={() => router.navigate(tab === "mine" ? "/create" : "/")} />
+          </View>}
+          cardSlot={tab === "mine" ? (item) => <Button title="删除" testID="delete-capsule" variant="danger"
+            size="sm" disabled={deleting} onPress={() => setCandidate(item)} /> : undefined}
+        /> : null}
+        {!slice.error && slice.items.length < slice.total ?
+          <Button title={slice.loading ? "加载中…" : "加载更多"} testID="list-next" disabled={slice.loading}
+            onPress={() => void fetchList(tab, "more")} /> : null}
+        {tab === "mine" ? <T tone="muted" size={fontSize.sm}>胶囊的内容与开启时间封存后不可修改；你可以随时删除自己写的胶囊，无论它是否已经开启。</T> : null}
       </ScrollView>
+      {candidate ? <ConfirmDialog title="删除这枚胶囊？" confirm="删除" cancel="再想想" danger
+        body={`《${candidate.title}》会被永久删除。持有胶囊码 ${candidate.code} 的人将无法再打开它，它也会从所有收藏过它的人的列表里消失。\n此操作不可恢复。`}
+        close={() => setCandidate(null)} onConfirm={() => void remove(candidate)} /> : null}
     </Screen>
   );
 }
 
 export default function MeScreen() {
-  return (
-    <AuthGate>
-      <MeHub />
-    </AuthGate>
-  );
+  const owner = useAuth((s) => s.user?.id);
+  return <AuthGate>{owner ? <MeHub key={owner} /> : null}</AuthGate>;
 }

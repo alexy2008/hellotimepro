@@ -1,90 +1,80 @@
-// ============================================================
-// 主题消费层：把 codegen 生成的 tokens.ts 转成 RN 组件好用的形态。
-//
-// - 颜色调色板：usePalette() 跟随明/暗主题（store 在 @/stores/theme）
-// - 间距 / 圆角 / 字号 / 字重：主题无关，直接从 tokens 取（已是 px 数字）
-// - 字体：Orbitron（display）+ Inter（body），在根布局 useFonts 加载
-// - glow()：把霓虹辉光语义转成 RN 的 shadow* / elevation
-// - extractGradientColors()：把 tokens 里的 CSS 渐变字符串解析成色组，喂 expo-linear-gradient
-// ============================================================
-
 import { Platform, type ViewStyle } from "react-native";
-import { tokens, type ThemeMode } from "./tokens";
-import { useTheme } from "@/stores/theme";
+import { tokens } from "./tokens";
+import { useTheme, type Theme, type Skin } from "@/stores/theme";
 
-export { tokens };
-export type { ThemeMode };
-
-// ---- 主题无关令牌（px 数字，可直接用于 style） ----
-export const space = tokens.space;
-export const radius = tokens.radius;
-export const fontSize = tokens.typography.fontSize;
-export const lineHeight = tokens.typography.lineHeight;
-export const fontWeight = tokens.typography.fontWeight;
-export const shadowTokens = tokens.shadow;
-
-// ---- 字体族（与根布局 useFonts 加载的 key 对应） ----
+const size = (token: string) => Number.parseFloat(token.replace(/^clamp\(/, ""));
+export const space = {
+  1: size(tokens.base["space-1"]),
+  2: size(tokens.base["space-2"]),
+  3: size(tokens.base["space-3"]),
+  4: size(tokens.base["space-4"]),
+  5: size(tokens.base["space-5"]),
+  6: size(tokens.base["space-6"]),
+  8: size(tokens.base["space-8"]),
+  10: size(tokens.base["space-10"]),
+  12: size(tokens.base["space-12"]),
+  16: size(tokens.base["space-16"]),
+  20: size(tokens.base["space-20"]),
+} as const;
+export const fontSize = {
+  xs: size(tokens.base["text-xs"]), sm: size(tokens.base["text-sm"]),
+  base: size(tokens.base["text-base"]), lg: size(tokens.base["text-lg"]),
+  xl: size(tokens.base["text-xl"]), "2xl": size(tokens.base["text-2xl"]),
+  "3xl": size(tokens.base["text-3xl"]),
+};
 export const fonts = {
-  display: "Orbitron_700Bold",
-  displayMedium: "Orbitron_500Medium",
   sans: "Inter_400Regular",
   sansMedium: "Inter_500Medium",
   sansSemibold: "Inter_600SemiBold",
   sansBold: "Inter_700Bold",
-  mono: Platform.select({ ios: "Menlo", android: "monospace", default: "monospace" })!,
-} as const;
+  mono: Platform.OS === "ios" ? "Menlo" : "monospace",
+};
 
-export type Palette = (typeof tokens)["semantic"][ThemeMode];
-
-/** 当前主题调色板（dark / light），跟随 theme store。 */
-export function usePalette(): Palette {
-  const mode = useTheme((s) => s.mode);
-  return tokens.semantic[mode];
-}
-
-/** 非 hook 场景下取调色板。 */
-export function paletteFor(mode: ThemeMode): Palette {
-  return tokens.semantic[mode];
-}
-
-// ---- 霓虹辉光 → RN 阴影 ----
-// CSS 的多层 box-shadow 辉光在 RN 无对应；用 shadowColor + 大 shadowRadius + 无偏移近似。
-// iOS 走 shadow*，Android 只有 elevation（无颜色辉光，退化为普通投影）。
-export function glow(
-  color: string,
-  opts: { radius?: number; opacity?: number; elevation?: number } = {},
-): ViewStyle {
-  const radius = opts.radius ?? 24;
+function makePalette(skin: Skin, mode: Theme) {
+  const t = tokens.skins[skin][mode];
+  const gradient = t["bg-primary"].match(/#[a-f0-9]+/gi);
   return {
-    shadowColor: color,
-    shadowOpacity: opts.opacity ?? 0.45,
-    shadowRadius: radius,
-    shadowOffset: { width: 0, height: 0 },
-    elevation: opts.elevation ?? Math.round(radius / 2),
+    skin,
+    mode,
+    radius: { sm: size(t["radius-sm"]), md: size(t["radius-md"]), lg: size(t["radius-lg"]), full: size(t["radius-pill"]) },
+    lightAvatarInk: tokens.skins.amber.light["color-surface"],
+    display: skin === "paper" ? (Platform.OS === "ios" ? "Songti SC" : "serif") : "Orbitron_700Bold",
+    surface: [t["color-bg"], t["color-surface"], t["color-surface-hover"], t["color-field"]] as const,
+    backdrop: t["color-backdrop"],
+    text: { primary: t["color-text"], secondary: t["color-text-2"], muted: t["color-text-3"] },
+    accent: { primary: t["color-accent"], soft: t["color-accent-soft"] },
+    signal: { primary: t["color-accent-text"], on: t["color-on-accent"] },
+    brand: { primary: gradient?.[0] ?? t["bg-primary"], hover: t["color-accent-text"], on: t["color-on-primary"] },
+    gradient: gradient?.length === 3 ? gradient as [string, string, string] : null,
+    border: { subtle: t["color-border"], default: t["color-border-strong"] },
+    capsule: {
+      sealed: { accent: t["color-sealed"], border: t["color-sealed"] },
+      opened: { accent: t["color-opened"], border: t["color-opened"] },
+    },
+    favorite: { active: t["color-favorite"], inactive: t["color-text-3"] },
+    success: { bg: t["color-success-soft"], fg: t["color-success"], border: t["color-border"] },
+    danger: { bg: t["color-danger-soft"], fg: t["color-danger"], border: t["color-border"] },
+    plaza: { glow: t["color-highlight"] },
   };
 }
 
-// ---- 普通投影（深度阴影，非辉光） ----
-export const elevation = {
-  sm: { shadowColor: "#000", shadowOpacity: 0.25, shadowRadius: 2, shadowOffset: { width: 0, height: 1 }, elevation: 2 },
-  md: { shadowColor: "#000", shadowOpacity: 0.28, shadowRadius: 12, shadowOffset: { width: 0, height: 4 }, elevation: 6 },
-  lg: { shadowColor: "#000", shadowOpacity: 0.38, shadowRadius: 24, shadowOffset: { width: 0, height: 12 }, elevation: 12 },
-} satisfies Record<string, ViewStyle>;
+const palettes = {
+  paper: { light: makePalette("paper", "light"), dark: makePalette("paper", "dark") },
+  amber: { light: makePalette("amber", "light"), dark: makePalette("amber", "dark") },
+};
 
-// ---- CSS 渐变 → 色组（喂 expo-linear-gradient 的 colors 数组） ----
-const HEX_OR_RGBA = /#[0-9a-fA-F]{3,8}|rgba?\([^)]*\)/g;
-
-/** 从 "linear-gradient(135deg, #aaa 0%, #bbb 100%)" 抽出 ["#aaa","#bbb"]。 */
-export function extractGradientColors(cssGradient: string): string[] {
-  const matches = cssGradient.match(HEX_OR_RGBA);
-  return matches ?? [];
+export function usePalette() {
+  const skin = useTheme((s) => s.skin);
+  const mode = useTheme((s) => s.mode);
+  return palettes[skin][mode];
 }
 
-/** 品牌 hero 渐变色组（随主题）。 */
-export function brandHeroColors(mode: ThemeMode): string[] {
-  return extractGradientColors(tokens.semantic[mode].gradient.brandHero);
+export function glow(color: string, opts: { radius?: number; opacity?: number; elevation?: number } = {}): ViewStyle {
+  return {
+    shadowColor: color,
+    shadowOpacity: opts.opacity ?? 0.32,
+    shadowRadius: opts.radius ?? 16,
+    shadowOffset: { width: 0, height: 0 },
+    elevation: opts.elevation ?? 1,
+  };
 }
-
-// 斜向渐变（135deg ≈ 左上→右下）的方向向量，供 LinearGradient start/end 复用。
-export const diagonal = { start: { x: 0, y: 0 }, end: { x: 1, y: 1 } } as const;
-export const horizontal = { start: { x: 0, y: 0 }, end: { x: 1, y: 0 } } as const;

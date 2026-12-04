@@ -3,7 +3,9 @@
 
 import { useEffect, useState } from "react";
 import { Pressable, View } from "react-native";
-import { useRouter } from "expo-router";
+import { useLocalSearchParams, useRouter } from "expo-router";
+import { loginTarget } from "@/components/AuthGate";
+import { ThemeToggle } from "@/components/chrome";
 import { api } from "@/api/client";
 import { useAuth } from "@/stores/auth";
 import { ApiError, type Avatar } from "@/types";
@@ -13,6 +15,7 @@ import { AvatarPicker } from "@/components/AvatarPicker";
 
 export default function RegisterScreen() {
   const router = useRouter();
+  const { redirect } = useLocalSearchParams<{ redirect?: string }>();
   const setTokens = useAuth((s) => s.setTokens);
 
   const [avatars, setAvatars] = useState<Avatar[]>([]);
@@ -34,7 +37,12 @@ export default function RegisterScreen() {
   }, []);
 
   async function submit() {
+    if (busy) return;
     setErr(null);
+    if (!/^[\p{L}\p{N}_-]{2,20}$/u.test(nickname.trim())) {
+      setErr("昵称须为 2–20 位字母、数字、下划线或连字符");
+      return;
+    }
     if (!avatarId) {
       setErr("请选择一个头像");
       return;
@@ -48,7 +56,7 @@ export default function RegisterScreen() {
         avatarId,
       });
       setTokens(tokens);
-      router.replace("/create");
+      router.dismissTo(loginTarget(redirect));
     } catch (e) {
       setErr(e instanceof ApiError ? e.message : "注册失败");
     } finally {
@@ -58,7 +66,8 @@ export default function RegisterScreen() {
 
   return (
     <Screen scroll edges={["top", "left", "right", "bottom"]} contentStyle={{ gap: space[5] }}>
-      <View style={{ flexDirection: "row", justifyContent: "flex-end" }}>
+      <View style={{ flexDirection: "row", justifyContent: "space-between" }}>
+        <ThemeToggle />
         <Pressable onPress={() => (router.canGoBack() ? router.back() : router.replace("/"))} hitSlop={10}>
           <T tone="muted" size={22}>
             ✕
@@ -72,7 +81,7 @@ export default function RegisterScreen() {
             注册新身份
           </T>
           <T tone="secondary" size={fontSize.sm}>
-            选一个赛博头像、写一封最早 60 秒后才能打开的信。
+            选一个头像、写一封最早 60 秒后才能打开的信。
           </T>
         </View>
 
@@ -80,7 +89,7 @@ export default function RegisterScreen() {
           <Input testID="reg-email" value={email} onChangeText={setEmail} keyboardType="email-address" autoCapitalize="none" />
         </Field>
         <Field label="昵称" hint="2–20 字符，注册后可修改。">
-          <Input testID="reg-nickname" value={nickname} onChangeText={setNickname} maxLength={20} />
+          <Input testID="reg-nickname" value={nickname} onChangeText={setNickname} />
         </Field>
         <Field label="密码" hint="至少 8 位，需包含字母和数字。">
           <Input testID="reg-password" value={password} onChangeText={setPassword} secureTextEntry />
@@ -89,9 +98,9 @@ export default function RegisterScreen() {
           <AvatarPicker avatars={avatars} value={avatarId} onChange={setAvatarId} />
         </Field>
 
-        <Button testID="reg-submit" title={busy ? "提交中…" : "创建账号并进入创建胶囊"} onPress={submit} disabled={busy} size="lg" full />
+        <Button testID="reg-submit" title={busy ? "提交中…" : "注册"} onPress={submit} disabled={busy} size="lg" full />
 
-        <Pressable onPress={() => router.replace("/login")} style={{ alignItems: "center" }}>
+        <Pressable testID="auth-login" accessibilityRole="button" onPress={() => router.replace({ pathname: "/login", params: redirect ? { redirect } : {} })} style={{ alignItems: "center" }}>
           <T tone="muted" size={fontSize.sm}>
             已有账号？<T tone="brand" size={fontSize.sm}>去登录</T>
           </T>

@@ -1,0 +1,62 @@
+appId: ${APP_ID}
+---
+- tapOn:
+    id: skin-paper
+- tapOn:
+    id: create-title
+- inputText: ${TEST_TITLE}
+- tapOn:
+    id: create-content
+- inputText: "HelloTime future letter"
+- tapOn:
+    id: skin-amber
+- assertVisible: ${TEST_TITLE}
+- assertVisible: "HelloTime future letter"
+- swipe:
+    direction: UP
+    duration: 350
+- scrollUntilVisible:
+    element:
+      id: create-openat
+- tapOn:
+    id: create-openat
+- scrollUntilVisible:
+    element:
+      id: amber-clock
+- takeScreenshot: ${EVIDENCE}/amber-clock
+- scrollUntilVisible:
+    element:
+      id: openat-confirm
+- tapOn:
+    id: openat-confirm
+- scrollUntilVisible:
+    element:
+      id: create-inplaza
+- tapOn:
+    id: create-inplaza
+- scrollUntilVisible:
+    element:
+      id: create-submit
+- tapOn:
+    id: create-submit
+- extendedWaitUntil:
+    visible:
+      id: sealed-receipt
+    timeout: 16000
+- assertVisible: "封存完成"
+- tapOn:
+    id: copy-code
+- assertVisible: "已复制胶囊码"
+- tapOn: "查看这枚胶囊"
+- extendedWaitUntil:
+    visible:
+      id: capsule-detail
+    timeout: 10000
+- assertVisible:
+    id: countdown
+- assertNotVisible:
+    id: detail-content
+- tapOn:
+    id: favorite-button
+- assertVisible:
+    text: "取消收藏"

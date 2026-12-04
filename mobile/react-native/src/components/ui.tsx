@@ -1,6 +1,6 @@
 // ============================================================
 // 通用 UI 基元：把设计令牌包成 RN 组件，供各屏复用。
-// 对标 Web 端 cyber.css 的 .cy-* 类，但用原生组件 + StyleSheet 重建。
+// 颜色和圆角由 2.0 主题语义令牌提供。
 // ============================================================
 
 import { type ReactNode } from "react";
@@ -18,7 +18,7 @@ import {
 } from "react-native";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
 import { LinearGradient } from "expo-linear-gradient";
-import { fonts, fontSize, radius, space, usePalette } from "@/theme";
+import { fonts, fontSize, space, usePalette } from "@/theme";
 
 // ---------- 文本 ----------
 type TextTone =
@@ -64,9 +64,7 @@ export function T({
     danger: pal.danger.fg,
   };
   const family = display
-    ? weight === "500"
-      ? fonts.displayMedium
-      : fonts.display
+    ? pal.display
     : mono
       ? fonts.mono
       : weight === "700"
@@ -137,7 +135,7 @@ export function Card({
           backgroundColor: pal.surface[1],
           borderColor: pal.border.subtle,
           borderWidth: StyleSheet.hairlineWidth,
-          borderRadius: radius.lg,
+          borderRadius: pal.radius.lg,
           padding: space[5],
         },
         glowColor && {
@@ -183,22 +181,19 @@ export function Button({
   const height = size === "sm" ? 34 : size === "lg" ? 52 : 44;
   const padH = size === "sm" ? space[3] : space[5];
   const fs = size === "sm" ? fontSize.sm : fontSize.base;
-  const isGradient = variant === "primary" || variant === "success";
-  const gradColors: [string, string, string] =
-    variant === "success"
-      ? [pal.success.solid, pal.capsule.opened.accent, pal.success.solid]
-      : [pal.brand.primary, pal.signal.primary, pal.brand.primary];
+  const isPrimary = variant === "primary";
+  const gradColors = isPrimary ? pal.gradient : null;
 
   const inner = (
     <View style={[styles.row, { gap: space[2] }]}>
       {loading ? (
-        <ActivityIndicator size="small" color={isGradient ? pal.brand.on : pal.text.primary} />
+        <ActivityIndicator size="small" color={isPrimary ? pal.brand.on : pal.text.primary} />
       ) : (
         left
       )}
       <Text
         style={{
-          color: isGradient
+          color: isPrimary
             ? pal.brand.on
             : variant === "danger"
               ? pal.danger.fg
@@ -215,43 +210,40 @@ export function Button({
   const base: ViewStyle = {
     height,
     paddingHorizontal: padH,
-    borderRadius: radius.md,
+    borderRadius: pal.radius.md,
     alignItems: "center",
     justifyContent: "center",
     opacity: disabled || loading ? 0.55 : 1,
   };
 
-  if (isGradient) {
-    return (
-      <Pressable testID={testID} onPress={onPress} disabled={disabled || loading} style={[full && styles.full, style]}>
-        <LinearGradient
-          colors={gradColors}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 0 }}
-          style={[base, full && styles.full]}
-        >
-          {inner}
-        </LinearGradient>
-      </Pressable>
-    );
-  }
-
   return (
     <Pressable
+      accessibilityRole="button"
+      collapsable={false}
       testID={testID}
       onPress={onPress}
       disabled={disabled || loading}
       style={[
         base,
         {
-          borderWidth: StyleSheet.hairlineWidth,
+          overflow: "hidden",
+          borderWidth: isPrimary ? 0 : StyleSheet.hairlineWidth,
           borderColor: variant === "danger" ? pal.danger.border : pal.border.default,
-          backgroundColor: pal.surface[2],
+          backgroundColor: isPrimary ? pal.brand.primary : variant === "success" ? pal.success.bg : pal.surface[2],
         },
         full && styles.full,
         style,
       ]}
     >
+      {gradColors ? (
+        <LinearGradient
+          colors={gradColors}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 0 }}
+          pointerEvents="none"
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
       {inner}
     </Pressable>
   );
@@ -276,7 +268,7 @@ export function Badge({
       style={{
         paddingHorizontal: space[2],
         paddingVertical: 2,
-        borderRadius: radius.full,
+        borderRadius: pal.skin === "paper" ? pal.radius.sm : pal.radius.full,
         borderWidth: StyleSheet.hairlineWidth,
         borderColor: map.border,
       }}
@@ -313,7 +305,7 @@ export function Alert({
           backgroundColor: map.bg,
           borderColor: map.border,
           borderWidth: StyleSheet.hairlineWidth,
-          borderRadius: radius.md,
+          borderRadius: pal.radius.md,
           padding: space[3],
         },
         style,
@@ -400,7 +392,7 @@ export function Input({
           color: pal.text.primary,
           borderColor: pal.border.default,
           borderWidth: StyleSheet.hairlineWidth,
-          borderRadius: radius.md,
+          borderRadius: pal.radius.md,
           paddingHorizontal: space[3],
           paddingVertical: space[3],
           fontSize: fontSize.base,

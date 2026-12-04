@@ -1,146 +1,51 @@
-# HelloTime Pro · React Native（Expo）移动端
+# HelloTime Pro · React Native 2.0
 
-把 HelloTime Pro 用 **React Native + Expo** 重建为移动端 App。M5 移动端类目的第一个实现，
-与 `frontends/react-ts` 构成「**Web React vs Native React**」对照。
+Expo Router、React Native、TypeScript 与 Zustand 实现的移动端。iOS 和 Android 使用相同的功能与 API，提供时笺、琥珀两套皮肤，每套可独立选择浅色或深色。其余移动端可按下列功能清单逐项对照。
 
-## 定位
+## 运行与验证
 
-- **纯 API 消费者**：不持有 `/api/v1`，复用已绿的 10 套后端与契约，**不新增任何后端/数据库代码**。
-- **逻辑/令牌共享，视图分叉**：同一套 zustand store + api client + 类型契约从 Web React 前端
-  近乎逐行移植；只有视图层用原生组件重建。
+开发依赖 Node.js 22、npm、Expo SDK 56 对应的客户端，以及 iOS 或 Android 模拟器。仓库根目录的 `./scripts/hello start react-native` 启动 Metro 并尝试打开 iOS 模拟器。Android 可从已启动的 Metro 打开 Expo Go，或在本目录执行 `npm run android` 安装开发构建。
 
-## 复用策略（分层共享）
+```bash
+./build   # 生成令牌、类型检查、iOS / Android Metro 离线导出
+./test    # 类型检查与日历年、月末、开封上下限测试
+```
 
-| 层 | 来源（frontends/react-ts） | 移植方式 |
+默认 API 在本机 9080 端口。iOS 模拟器连接 `127.0.0.1`，Android 模拟器连接 `10.0.2.2`。用 `EXPO_PUBLIC_API_BASE` 指定真机可达地址，用 `EXPO_PUBLIC_API_PORT` 指定宿主机的独立联调后端端口。用 `EXPO_PUBLIC_WEB_BASE` 指定分享链接的 Web 根地址，默认为本机 React 端口 7173。真机分享时填写接收人可访问的地址。
+
+## 移动端功能参考
+
+| 入口 | 前提与操作 | 可观察结果 |
 |---|---|---|
-| 类型 | `src/types/index.ts` | 逐字复制（纯 TS） |
-| API 客户端 | `src/api/client.ts` | 复制，仅 `BASE` 从 `""`（Vite 代理）→ `API_BASE`（RN 直连 :9080） |
-| 状态 store | `src/stores/{auth,plaza,capsule,theme}.ts` | 复制；`auth`/`theme` 把 `localStorage`→`AsyncStorage`（异步 hydrate） |
-| 纯工具 | `src/utils/{format,avatar}.ts` | 逐字复制（avatar 改绝对 URL） |
-| 视图/导航/组件 | 各 page/component | **重建**：底部 Tab Bar + RN 原生组件 |
-| 设计令牌 | `spec/tokens/tokens.json` | codegen → `src/theme/tokens.ts`（见下） |
+| 广场 | 匿名输入标题或昵称，切换最新／热门与三种筛选，翻页 | 时笺用方角筛选、火漆信封和时间刻度。琥珀用渐变滑块、胶囊形搜索框和按码配色的舱体。三种计数随搜索词更新，最远与最近开启日期保持全局值。 |
+| 广场／开启 | 输入四位码，切主题，补齐八位，也可粘贴整码 | 保留半截码，只查询一次。命中进入详情，404 就地提示，改码或离开时停止旧查询。 |
+| 创建／收藏 | 匿名点击入口。先取消，再确认登录。可从登录切到注册 | 取消回原界面。登录或注册成功回到原目标。创建、收藏使用同一确认样式。 |
+| 创建 | 登录后填写标题、正文与开启时间，切换皮肤或明暗 | 时笺用标尺、琥珀用星轨和表盘，两者共用选择时间。开启时间至少一分钟后，最多十个 UTC 日历年。草稿和提交状态保持。重复点封存只产生一次请求。 |
+| 创建 · AI | 选一条推荐或点击 AI 代笔。等待期间手动改正文 | 时笺用带色线的方角提示卡，琥珀用带建议开启时间的圆角灵感卡。原文在请求成功前保留，手动改动立即停止代笔写入。 |
+| 封存完成 | 提交后复制码和链接、查看详情、再写一枚 | 时笺入封并压印，琥珀合舱后翻出回执码。回执显示刚封存的胶囊码与开启时间。 |
+| 详情 | 凭码打开未到期胶囊，等到期或切后台再回来 | 时笺倒计时用数字过渡，琥珀用翻页数字。服务端确认已开启后播放拆封或开舱，再显示正文。404 停止轮询，联网失败提供重试。 |
+| 收藏 | 登录后凭码查看自己或他人的未公开胶囊，点击收藏再取消 | 收藏数和个人统计更新；收藏列表中的私有胶囊标记为「未公开」。 |
+| 我的 | 加载更多，删除胶囊或取消收藏，重新读取边界页 | 删除先询问确认，成功后补边界、按 ID 去重，刷新统计。作者可删除已开启胶囊。 |
+| 资料与账户 | 选择 v2 头像，修改昵称或密码，登出与换账号 | 昵称按 Unicode 码点校验。改密码后重新登录。登出清空旧账号草稿、回执与列表。 |
+| 关于 | 进入关于页，将后端停用再恢复后重试 | 显示实际后端版本、数据库、技术栈与连接反馈。 |
+| 外观 | 两套皮肤分别切明暗，退出再启动 | 外观偏好分别恢复。两套外观均使用悬浮底栏，时笺用方角外框和票齿头像，琥珀使用圆角底栏和渐变圆形徽记。系统减少动态效果时，封存回执和开启正文直接更新。 |
 
-> 教学点：Web 端把这套 store/api/types 渲染成 DOM，本端渲染成原生组件 —— 差异全落在视图层。
+设备自动化见 [Maestro 用例](tests/maestro)。具体的运行前提与架构说明见 [技术指南](TECHNICAL_GUIDE.md)。
 
-## 架构
+## 2.0 验证记录 · 2026-12-02
 
-- **Expo SDK 56 + React Native 0.85 + React 19 + TypeScript**。
-- **Expo Router**（文件式路由，底层即 React Navigation）驱动 **底部 Tab Bar**：广场 / 开启 / 创建 / 我的。
-- **Zustand** 状态管理（与 Web 同源）。
-- **设计令牌 codegen**：`scripts/gen-tokens-rn` 读 `spec/tokens/tokens.json` 生成 `src/theme/tokens.ts`
-  （rem→px、颜色/渐变保留），`src/theme/index.ts` 包成调色板/glow/字体/间距消费层。RN 吃不了 `tokens.css`，
-  这是 roadmap M5.1 令牌 codegen 管线在 JS 目标上的落地。`run`/`build` 启动前自动重生成，保证不漂移。
-- **字体**：Orbitron（display）+ Inter（body），根布局 `useFonts` 加载。
-- **远端 SVG**：头像 / 技术栈图标用 `react-native-svg` 的 `SvgUri` 直接拉后端 `/static/...`
-  （复用后端真实资源，不自造头像，与 `desktop/swiftui` 一致）。
-- **直连不走代理**：RN 无 Vite，`fetch` 直打 `:9080`（`EXPO_PUBLIC_API_BASE` 可覆盖），原生请求无 CORS。
+| 检查 | 实测结果 |
+|---|---|
+| 类型、打包与令牌 | TypeScript 通过，iOS 和 Android Metro 导出通过，2.0 令牌一致性检查通过。日期边界、输码和查询交接单测 9/9。 |
+| iPhone 17 Pro · iOS 26.3 · PostgreSQL | Expo Go 中完成匿名创建确认、注册与回跳、切换主题保留已填内容、琥珀表盘、未公开封存、复制码、封存态倒计时。另以测试胶囊验证到期正文和收藏。 |
+| iPhone 17 Pro · iOS 26.3 · SQLite | Expo Go 中按码打开已到期胶囊并读取正文，切换皮肤和明暗后正文仍可读。作者删除后，重进详情显示 404 提示。开启页输入半截码，切主题再补齐后进入封存详情，后端记录一次按码查询。 |
+| HelloTimePro AVD · Android 36 · PostgreSQL | 实机模拟器加载 Metro，确认时笺／琥珀四种外观，填码后进入封存详情，匿名创建确认可取消或继续到注册。 |
+| HelloTimePro AVD · Android 36 · SQLite | 安装新构建的 ARM64 调试 APK，广场加载且关于页显示 SQLite。复验注册回跳、切主题保留草稿、封存、复制码和倒计时。 |
+| Android ARM64 原生构建 | Gradle Debug APK 构建通过，以 ARM64 模拟器为目标。 |
+| FastAPI 双库接口联调 | 使用独立测试库，分别验证未公开胶囊按码可收藏，未到期隐藏正文，已到期可读。作者删除后旧码返回 404，收藏列表和统计随之更新。 |
 
-### 信息架构（对标 `ui-prototype/mobile.html`）
+完整设备矩阵、真机、真实 LLM 以及故障注入场景待补验。
 
-```
-app/
-  _layout.tsx          根 Stack（字体/hydrate/splash）
-  (tabs)/_layout.tsx   底部 Tab Bar
-    index.tsx          广场（排序/筛选/防抖搜索/分页/收藏）
-    open.tsx           开启（8 位分体码 → 详情）
-    create.tsx         创建（AI 推荐/生成 + 日期选择器 + 公开开关，门禁）
-    me.tsx             我的（资料 + 我创建/我收藏 + 撤回 + 登出，门禁）
-  c/[code].tsx         凭码详情（实时倒计时 + 到期自动开启 + 复制码/分享/收藏，匿名可访问）
-  login.tsx/register.tsx  鉴权（模态，含头像选择）
-  about.tsx            关于（RN 栈 + 后端栈 from /health + 连通点）
-  settings.tsx         账号设置（改资料 / 改密，门禁）
-```
+## 双主题视觉同步验证 · 2026-12-03
 
-匿名访问广场/开启/详情/关于；创建/我的/设置走 `AuthGate` 重定向登录（行为对齐 Web `AuthGate`）。
-
-## 运行
-
-```bash
-# 1) 选后端并初始化数据
-./scripts/hello switch fastapi
-./scripts/db init
-
-# 2) 启动 Metro（端口 7192）——「探端口即就绪」
-./scripts/hello start react-native
-# 或：cd mobile/react-native && ./run
-
-# 3) 在 iOS 模拟器打开（需已装 iOS 模拟器运行时）
-cd mobile/react-native && ./run ios        # 启动 Metro 并在模拟器打开
-#   或在 Expo 交互界面按 i
-
-./scripts/hello stop react-native
-```
-
-后端地址默认 `:9080`（`hello switch` 切换的反代）。直连某后端口 / 真机用局域网 IP：
-
-```bash
-EXPO_PUBLIC_API_BASE=http://192.168.1.10:9080 ./run ios
-```
-
-> iOS 模拟器可达宿主 `localhost`；`app.json` 已开 ATS cleartext，便于 dev 直连 http。
-
-## 构建 / 校验
-
-```bash
-./build      # 令牌 codegen + tsc --noEmit + expo export（Metro 打包冒烟）
-```
-
-不产出 `.ipa/.apk`（需 EAS / Xcode 原生构建，超出 dev MVP）。
-
-## 验证（对齐客户端版 DoD · 按 M5 验证分层）
-
-- **契约**：继承后端已绿的 104，客户端不重复跑。
-- **类型/打包**：`./build` 全绿（`tsc --noEmit` + `expo export --platform ios` Metro 打包成功）。
-- **编排**：`hello start react-native` → Metro 在 :7192 `ready`（`packager-status:running`）→ `stop` 干净释放端口。
-- **核心旅程 E2E**：Maestro flow 见 `.maestro/core-journey.yaml`（注册→建胶囊→看详情→收藏→我的列表），
-  关键交互元素已加 `testID`。运行：
-
-  ```bash
-  # 前提：后端+反代在 :9080、db init、Metro 在 :7192、iOS 模拟器已启动并加载本工程
-  maestro test mobile/react-native/.maestro/core-journey.yaml
-  ```
-
-  - 默认走 Expo Go（`appId=host.exp.Exponent` + `openLink exp://127.0.0.1:7192`）。
-  - dev-client/standalone：`MAESTRO_APP_ID=pro.hellotime.rn maestro test ...`（需先 `expo run:ios`）。
-- **连通性**：App 启动后广场/health 请求会落到当前后端日志（`data/logs/<backend>.log`），佐证 `:9080` 直连链路通。
-
-> **环境前提**：iOS 模拟器运行时需先安装（`xcodebuild -downloadPlatform iOS`，约 7GB；
-> 建议在交互式终端/Xcode 中执行）；Maestro CLI 见 https://maestro.mobile.dev 。
-> 二者就绪后即可跑上面的核心旅程 + 截图留证。
-
-## 双平台原生运行（已验证，2026-07-06）
-
-Expo **managed workflow**（`/ios` `/android` 为 prebuild 产物、gitignored），原生构建经 `expo run:*` 现场 prebuild：
-
-```bash
-npx expo run:ios --device "iPhone 17 Pro Max"                      # iOS ✅（prebuild+pods+xcodebuild）
-EXPO_PUBLIC_API_BASE=http://10.0.2.2:9080 \
-  npx expo run:android --device HelloTimePro                       # Android ✅（prebuild+gradle）
-```
-
-两平台均以后端日志佐证（`plaza/capsules` + `avatars` 200）。**Android 侧坑清单**（重跑 `expo prebuild -p android --clean` 后需重新应用 ①）：
-
-1. **Gradle 版本矩阵**：Expo 模板给 wrapper 生成 9.3.1，但 RN 0.85 自带 gradle-plugin 钉 foojay-resolver 0.5.0（引用 Gradle 9 已删除的 `JvmVendorSpec.IBM_SEMERU`）→ 必须改 `android/gradle/wrapper/gradle-wrapper.properties` 用 **Gradle 8.14.3**（AGP 8.12 要求 ≥8.13，交集在 8.14.x）。
-2. **JDK 17 工具链**：RN gradle-plugin 要 JDK 17，Gradle 想经 api.foojay.io 自动下载（网络不可达）→ 本机 brew 的 keg-only `openjdk@17` 做用户级 symlink 进 `~/Library/Java/JavaVirtualMachines/` 即可被探测。
-3. **NDK 27.1.12297006**（expo-modules-core 编译 C++ 需要）：AGP 构建中途自动下载易截断 → 预装（腾讯镜像 `mirrors.cloud.tencent.com/AndroidSDK/android-ndk-r27b-darwin.zip`）。
-4. **`EXPO_PUBLIC_API_BASE` 是 Metro 打 bundle 时从其进程环境读取**：Android 必须带 `http://10.0.2.2:9080` 起 Metro（模拟器里 127.0.0.1 是自己）；若 Metro 已以别的环境跑着，先停再起。
-5. **`--device` 要 AVD 名不是 adb 序列号**（`HelloTimePro` ✓ / `emulator-5554` ✗）；不带 `--device` 时 expo 可能对运行中的 headless 模拟器识别超时。
-6. 全局 `~/.gradle/init.gradle` 镜像注入与 RN 的经典 `allprojects.repositories` **兼容**（不像 Flutter+Gradle 9 会硬冲突），保留即可且能加速。
-
-## 目录
-
-```
-mobile/react-native/
-  app.json / tsconfig.json
-  run / build                  启动 Metro(7192) / codegen+tsc+export
-  .maestro/core-journey.yaml   核心旅程 E2E
-  src/
-    api/{client,config}.ts     移植（直连 :9080）
-    types/index.ts             移植
-    stores/*.ts                移植（AsyncStorage 化）
-    utils/*.ts                 移植
-    theme/tokens.ts            codegen 产物（勿手改）
-    theme/index.ts             调色板/glow/字体/间距消费层
-    components/*.tsx           UI 基元 + 域组件（卡片/码输入/日期选择器/收藏…）
-    app/                       Expo Router 路由（见上）
-```
+Android 模拟器验证两套皮肤的明暗切换、广场筛选与搜索、头像、推荐卡和封存回执。iOS 模拟器在 Expo Go 中验证两套皮肤的倒计时和实际到期启封，服务端确认开启前正文不可见。联调使用独立 SQLite 测试库和本地模拟推荐。TypeScript、iOS 与 Android Metro 导出、令牌检查和 9 项单测通过。
