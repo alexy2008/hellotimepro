@@ -1,67 +1,41 @@
-// 凭 8 位码开启（移动版）：码输入 + 开启 / 粘贴识别。成功压栈详情。
-// = desktop/swiftui OpenView（NSPasteboard→UIPasteboard，push 改 NavigationStack path）。
 import SwiftUI
-import UIKit
 
 struct OpenView: View {
+    @Environment(\.palette) private var palette
     @Environment(AppStore.self) private var store
     @State private var path: [String] = []
-    @State private var code = ""
-    @State private var busy = false
-    @State private var err: String?
+    @State private var recent: [CapsuleListItem] = []
 
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(spacing: Space.s6) {
-                    VStack(spacing: Space.s2) {
-                        Text("用 8 位密钥开启胶囊")
-                            .font(.system(size: FontSize.xxl, weight: .bold)).foregroundStyle(Theme.textPrimary)
-                            .multilineTextAlignment(.center)
-                        Text("输入朋友分享给你的 8 位大写字母和数字，可直接查看胶囊。")
-                            .font(.system(size: FontSize.sm)).foregroundStyle(Theme.textSecondary)
-                            .multilineTextAlignment(.center)
+                VStack(alignment: .leading, spacing: Space.s4) {
+                    VStack(alignment: .leading, spacing: Space.s3) {
+                        Text("用胶囊码开启").font(palette.display(FontSize.xxl))
+                        Text("输入 8 位字母和数字，查阅你的胶囊。").font(.footnote).foregroundStyle(palette.textSecondary)
+                        CapsuleCodeInput { path.append($0) }
+                    }.cardStyle(padding: Space.s4)
+                    if store.canAccessProtected, !recent.isEmpty {
+                        Text("我封存过的胶囊").font(palette.display(FontSize.lg))
+                        ForEach(recent) { CapsuleCard(capsule: $0, showCreator: false) { EmptyView() } }
                     }
-                    CapsuleCodeInput(code: $code, onComplete: { open($0) })
-                    HStack(spacing: Space.s3) {
-                        Button { open(code) } label: {
-                            HStack { if busy { ProgressView().controlSize(.small) }; Text(busy ? "查询中…" : "开启 →") }
-                        }
-                        .buttonStyle(.ht(.primary, .lg)).disabled(busy || code.count != 8)
-                        Button("粘贴识别") { pasteRecognize() }.buttonStyle(.ht(.ghost, .lg))
-                    }
-                    VStack(spacing: Space.s2) {
-                        Label("可用 /c/<code> 直链访问", systemImage: "link")
-                        Label("未到时间的胶囊也会显示倒计时", systemImage: "lock")
-                    }
-                    .font(.system(size: FontSize.sm)).foregroundStyle(Theme.textMuted)
-                    if let err { HTAlert(variant: .danger, text: err) }
-                }
-                .padding(.horizontal, Space.s4)
-                .padding(.vertical, Space.s10)
+                }.padding(Space.s4)
             }
-            .background(Theme.surface0)
-            .navigationTitle("开启").navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: String.self) { code in CapsuleDetailView(code: code) }
+            .foregroundStyle(palette.textPrimary).background(palette.surface0)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("开启胶囊").navigationBarTitleDisplayMode(.inline)
+            .mobileAppearance()
+            .navigationDestination(for: String.self) { CapsuleDetailView(code: $0) }
+            .task(id: [store.session, store.changeRevision]) {
+                let session = store.session
+                if !store.canAccessProtected { recent = []; return }
+                if let list = try? await store.api.myCapsules(page: 1, pageSize: 3),
+                   !Task.isCancelled, session == store.session { recent = list.items }
+            }
+            .onChange(of: store.session) { recent = [] }
         }
-    }
-
-    private func open(_ c: String) {
-        guard c.count == 8 else { return }
-        busy = true; err = nil
-        Task {
-            defer { busy = false }
-            do {
-                let cap = try await store.api.capsule(byCode: c)
-                path.append(cap.code)
-            } catch { err = (error as? LocalizedError)?.errorDescription ?? "找不到这条胶囊" }
+        .onChange(of: store.tabReselectCount) {
+            if store.selectedTab == .open { path.removeAll() }
         }
-    }
-
-    private func pasteRecognize() {
-        let text = UIPasteboard.general.string ?? ""
-        let filtered = String(text.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(8))
-        code = filtered
-        if filtered.count == 8 { open(filtered) }
     }
 }

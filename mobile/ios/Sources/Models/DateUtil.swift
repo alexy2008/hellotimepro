@@ -72,3 +72,39 @@ enum DateUtil {
 
     static func pad2(_ n: Int) -> String { String(format: "%02d", n) }
 }
+
+extension DateUtil {
+    static func addYearsUTC(_ years: Int, to date: Date) -> Date {
+        var calendar = Calendar(identifier: .gregorian)
+        calendar.timeZone = TimeZone(secondsFromGMT: 0)!
+        return calendar.date(byAdding: .year, value: years, to: date)!
+    }
+
+    static func openBounds(now: Date = .now) -> ClosedRange<Date> {
+        now.addingTimeInterval(62)...addYearsUTC(10, to: now).addingTimeInterval(-5)
+    }
+
+    static func clampOpen(_ date: Date, now: Date = .now) -> Date {
+        let bounds = openBounds(now: now)
+        return min(max(date, bounds.lowerBound), bounds.upperBound)
+    }
+}
+
+extension String {
+    var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+    func limitedScalars(_ count: Int) -> String { String(String.UnicodeScalarView(unicodeScalars.prefix(count))) }
+    var validNickname: Bool {
+        (2...20).contains(unicodeScalars.count) && unicodeScalars.allSatisfy {
+            switch $0.properties.generalCategory {
+            case .uppercaseLetter, .lowercaseLetter, .titlecaseLetter, .modifierLetter, .otherLetter,
+                 .decimalNumber, .letterNumber, .otherNumber: true
+            default: $0 == "_" || $0 == "-"
+            }
+        }
+    }
+    var validNewPassword: Bool {
+        (8...128).contains(unicodeScalars.count) &&
+        range(of: "[A-Za-z]", options: .regularExpression) != nil &&
+        range(of: "[0-9]", options: .regularExpression) != nil
+    }
+}

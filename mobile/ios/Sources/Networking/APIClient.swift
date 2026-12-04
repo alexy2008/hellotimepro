@@ -20,22 +20,28 @@ enum APIError: LocalizedError {
         case .api(_, let m, _): return m
         }
     }
+    var isMissing: Bool {
+        if case .api(404, _, _) = self { return true }
+        return false
+    }
     var isUnauthorized: Bool {
         if case .api(let s, _, _) = self { return s == 401 }
         return false
     }
 }
 
+@MainActor
 final class APIClient {
     let baseURL: URL
 
     // 由 AppStore 注入（configure）
+    var sessionID: () -> Int = { 0 }
     var getAccessToken: () -> String? = { nil }
     var getRefreshToken: () -> String? = { nil }
     var onTokensRefreshed: (String, String) -> Void = { _, _ in }
     var onAuthLost: () -> Void = {}
 
-    private var refreshing: Task<String?, Never>?
+    private var refreshing: (Int, Task<String?, Never>)?
 
     static func resolveBaseURL() -> URL {
         // iOS 模拟器不继承宿主环境变量；后端地址从 Info.plist 的 APIBase 读
@@ -47,7 +53,14 @@ final class APIClient {
         return URL(string: "http://127.0.0.1:9080")!
     }
 
-    init(baseURL: URL = APIClient.resolveBaseURL()) { self.baseURL = baseURL }
+    init(baseURL: URL? = nil) { self.baseURL = baseURL ?? Self.resolveBaseURL() }
+
+    func shareURL(code: String) -> URL {
+        let configured = Bundle.main.object(forInfoDictionaryKey: "WebBase") as? String
+        let web = configured.flatMap { URL(string: $0) }.flatMap { $0.host == nil ? nil : $0 }
+            ?? URL(string: "http://127.0.0.1:7173")!
+        return web.appendingPathComponent("capsules").appendingPathComponent(code)
+    }
 
     // MARK: - 资源 URL
 
@@ -61,23 +74,25 @@ final class APIClient {
     // MARK: - refresh（单飞）
 
     private func tryRefresh() async -> String? {
-        if let r = refreshing { return await r.value }
+        let session = sessionID()
+        if let (id, task) = refreshing, id == session { return await task.value }
         guard let rt = getRefreshToken() else { return nil }
         let task = Task<String?, Never> { [weak self] in
             guard let self else { return nil }
-            defer { self.refreshing = nil }
+            defer { if self.refreshing?.0 == session { self.refreshing = nil } }
             do {
                 let tokens: RefreshedTokens = try await self.rawRequest(
                     "/api/v1/auth/refresh", method: "POST",
                     body: RefreshRequest(refreshToken: rt), token: nil, as: RefreshedTokens.self)
+                guard self.sessionID() == session else { return nil }
                 self.onTokensRefreshed(tokens.accessToken, tokens.refreshToken)
                 return tokens.accessToken
             } catch {
-                self.onAuthLost()
+                if self.sessionID() == session, (error as? APIError)?.isUnauthorized == true { self.onAuthLost() }
                 return nil
             }
         }
-        refreshing = task
+        refreshing = (session, task)
         return await task.value
     }
 
@@ -88,15 +103,22 @@ final class APIClient {
         _ path: String, method: String = "GET", query: [URLQueryItem] = [],
         body: (any Encodable)? = nil, auth: Bool = true, retry: Bool = false, as type: T.Type
     ) async throws -> T {
+        let session = sessionID()
         var token: String? = nil
         if auth {
             if let t = getAccessToken() { token = t } else { token = await tryRefresh() }
         }
+        guard !auth || session == sessionID() else { throw CancellationError() }
         do {
-            return try await rawRequest(path, method: method, query: query, body: body, token: token, as: type)
+            let result = try await rawRequest(path, method: method, query: query, body: body, token: token, as: type)
+            guard !auth || session == sessionID() else { throw CancellationError() }
+            return result
         } catch let e as APIError {
             if case .api(401, _, let code) = e, code == "UNAUTHORIZED", auth, !retry, getRefreshToken() != nil {
-                if await tryRefresh() != nil {
+                guard session == sessionID() else { throw CancellationError() }
+                let current = getAccessToken()
+                let replacement = current != token ? current : await tryRefresh()
+                if replacement != nil, session == sessionID() {
                     return try await request(path, method: method, query: query, body: body, auth: auth, retry: true, as: type)
                 }
             }
@@ -107,15 +129,21 @@ final class APIClient {
     private func requestVoid(
         _ path: String, method: String, body: (any Encodable)? = nil, auth: Bool = true, retry: Bool = false
     ) async throws {
+        let session = sessionID()
         var token: String? = nil
         if auth {
             if let t = getAccessToken() { token = t } else { token = await tryRefresh() }
         }
+        guard !auth || session == sessionID() else { throw CancellationError() }
         do {
             try await rawRequestVoid(path, method: method, body: body, token: token)
+            guard !auth || session == sessionID() else { throw CancellationError() }
         } catch let e as APIError {
             if case .api(401, _, let code) = e, code == "UNAUTHORIZED", auth, !retry, getRefreshToken() != nil {
-                if await tryRefresh() != nil {
+                guard session == sessionID() else { throw CancellationError() }
+                let current = getAccessToken()
+                let replacement = current != token ? current : await tryRefresh()
+                if replacement != nil, session == sessionID() {
                     return try await requestVoid(path, method: method, body: body, auth: auth, retry: true)
                 }
             }
@@ -158,7 +186,7 @@ final class APIClient {
 
         let data: Data, resp: URLResponse
         do { (data, resp) = try await URLSession.shared.data(for: req) }
-        catch { throw APIError.network(error.localizedDescription) }
+        catch { if Task.isCancelled { throw CancellationError() }; throw APIError.network(error.localizedDescription) }
         guard let http = resp as? HTTPURLResponse else { throw APIError.network("无 HTTP 响应") }
         if http.statusCode == 204 { return Data() }
         guard (200..<300).contains(http.statusCode) else {
@@ -222,6 +250,15 @@ final class APIClient {
         if !t.isEmpty { query.append(URLQueryItem(name: "q", value: t)) }
         return try await request("/api/v1/plaza/capsules", query: query, as: Page<CapsuleListItem>.self)
     }
+
+    func plazaStats(query: String) async throws -> PlazaStats {
+        let query = query.trimmed
+        return try await request("/api/v1/plaza/stats",
+                                 query: query.isEmpty ? [] : [URLQueryItem(name: "q", value: query)],
+                                 auth: false, as: PlazaStats.self)
+    }
+
+    func myStats() async throws -> MyStats { try await request("/api/v1/me/stats", as: MyStats.self) }
 
     func myCapsules(page: Int, pageSize: Int = 15) async throws -> Page<CapsuleListItem> {
         try await request("/api/v1/me/capsules",

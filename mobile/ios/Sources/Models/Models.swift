@@ -33,7 +33,7 @@ struct Pagination: Decodable {
 
 // MARK: - 用户 / 头像
 
-struct User: Decodable, Equatable {
+struct User: Codable, Equatable {
     let id: String
     let email: String
     let nickname: String
@@ -172,4 +172,24 @@ struct UpdateProfileRequest: Encodable {
 }
 struct ChangePasswordRequest: Encodable {
     let currentPassword: String; let newPassword: String
+}
+
+struct PlazaStats: Decodable {
+    let counts: [String: Int]
+    let farthestOpenAt: String?
+    let nextOpenAt: String?
+}
+
+struct MyStats: Decodable {
+    let created: Int
+    let opened: Int
+    let unopened: Int
+    let inPlaza: Int
+    let favoritesReceived: Int
+    let favoritesGiven: Int
+
+    var metrics: [(String, Int)] {
+        [("创建", created), ("已开启", opened), ("封存中", unopened),
+         ("已公开", inPlaza), ("收到收藏", favoritesReceived), ("我的收藏", favoritesGiven)]
+    }
 }

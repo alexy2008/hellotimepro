@@ -1,144 +1,167 @@
-// ============================================================
-// AppStore：全局会话 + 主题 + Tab 选择（鉴权/主题/持久化逻辑搬自 desktop/swiftui，
-// 导航改为移动 IA：底部 Tab Bar + 受保护 Tab 拦截弹登录 sheet；详情用各 Tab 的
-// NavigationStack 压栈，故不在 store 里维护单一导航栈）。
-// ============================================================
-
 import Foundation
 import Observation
 
 enum Tab: Hashable { case plaza, open, create, me }
 enum AppTheme: String { case dark, light }
 
+struct Draft: Codable, Equatable {
+    var title = ""
+    var content = ""
+    var openAt = Date.now.addingTimeInterval(3600)
+    var inPlaza = true
+}
+
 @MainActor
 @Observable
 final class AppStore {
     let api = APIClient()
-
-    // 会话
+    private(set) var session = 0
     private(set) var accessToken: String?
     private(set) var refreshToken: String?
     private(set) var currentUser: User?
-
-    // 主题 + 导航
-    var theme: AppTheme = .dark
+    private(set) var changeRevision = 0
+    private(set) var tabReselectCount = 0
+    var theme: AppTheme = .light
+    var skin: Skin = .paper
     var selectedTab: Tab = .plaza
-    var showAuthSheet = false           // 受保护 Tab / 匿名动作触发登录
-    private var pendingTab: Tab?
+    var showAuthSheet = false
+    var loginPrompt: String?
     var banner: String?
+    private var pendingTab: Tab?
+    private var pendingOrigin: Tab = .plaza
+    private var checked: (CapsuleDetail, Int, Date)?
 
-    var isAuthenticated: Bool { accessToken != nil && currentUser != nil }
-    /// 守卫放行：有 user，或仅有 refreshToken（启动未拉到 access），接口会自动 refresh。
-    var canAccessProtected: Bool { currentUser != nil || refreshToken != nil }
+    private let defaults = UserDefaults.standard
+    private let authKey = "hellotime.auth"
+    var canAccessProtected: Bool { currentUser != nil }
     var apiBaseDescription: String { api.baseURL.absoluteString }
 
-    private let authKey = "hellotime.auth"
-    private let themeKey = "hellotime.theme"
-
     init() {
+        if let raw = defaults.string(forKey: "hellotime.theme"), let mode = AppTheme(rawValue: raw) { theme = mode }
+        if let raw = defaults.string(forKey: "hellotime.skin"), let choice = Skin(rawValue: raw) { skin = choice }
+        if let data = defaults.data(forKey: authKey),
+           let auth = try? JSONDecoder().decode(PersistedAuth.self, from: data) {
+            refreshToken = auth.refreshToken
+            currentUser = auth.user
+        }
+        api.sessionID = { [weak self] in self?.session ?? 0 }
         api.getAccessToken = { [weak self] in self?.accessToken }
         api.getRefreshToken = { [weak self] in self?.refreshToken }
-        api.onTokensRefreshed = { [weak self] a, r in self?.patchTokens(a, r) }
+        api.onTokensRefreshed = { [weak self] a, r in
+            self?.accessToken = a
+            self?.refreshToken = r
+            self?.persistAuth()
+        }
         api.onAuthLost = { [weak self] in self?.clearSession() }
     }
 
-    // MARK: - 启动
-    func bootstrap() {
-        hydrateTheme()
-        hydrateAuth()
-        if refreshToken != nil { Task { await refreshMe() } }
+    func toggleTheme() {
+        theme = theme == .dark ? .light : .dark
+        defaults.set(theme.rawValue, forKey: "hellotime.theme")
     }
 
-    // MARK: - 导航
-    /// Tab 切换拦截：受保护 Tab（创建/我的）未登录 → 记下目标 + 弹登录。
-    func selectTab(_ t: Tab) {
-        if (t == .create || t == .me) && !canAccessProtected {
-            pendingTab = t
-            showAuthSheet = true
-            return
-        }
-        selectedTab = t
+    func setSkin(_ choice: Skin) {
+        skin = choice
+        defaults.set(choice.rawValue, forKey: "hellotime.skin")
     }
-    /// 匿名触发需登录的动作（收藏）时弹登录。
-    func requireLogin() { pendingTab = nil; showAuthSheet = true }
 
-    // MARK: - 鉴权
+    func selectTab(_ tab: Tab, reselect: Bool = false) {
+        if !canAccessProtected && (tab == .create || tab == .me) {
+            beginAuth(target: tab, confirmation: tab == .create ? "登录后才能写胶囊" : nil)
+        } else if reselect && selectedTab == tab {
+            tabReselectCount += 1
+        } else { selectedTab = tab }
+    }
+
+    func requireLogin() { beginAuth(target: nil, confirmation: "登录后才能收藏") }
+
+    private func beginAuth(target: Tab?, confirmation: String?) {
+        pendingTab = target
+        pendingOrigin = selectedTab
+        if let confirmation { loginPrompt = confirmation }
+        else { showAuthSheet = true }
+    }
+
     func login(email: String, password: String) async throws {
-        apply(try await api.login(LoginRequest(email: email, password: password)), defaultTab: .me)
-    }
-    func register(email: String, password: String, nickname: String, avatarId: String) async throws {
-        apply(try await api.register(RegisterRequest(email: email, password: password, nickname: nickname, avatarId: avatarId)),
-              defaultTab: .create)
-    }
-    func logout() async {
-        let rt = refreshToken
-        clearSession()
-        if let rt { try? await api.logout(refreshToken: rt) }
-        selectedTab = .plaza
-    }
-    func refreshMe() async {
-        do { currentUser = try await api.me(); persistAuth() }
-        catch { /* 401 走 onAuthLost */ }
+        apply(try await api.login(LoginRequest(email: email, password: password)))
     }
 
-    private func apply(_ tokens: AuthTokens, defaultTab: Tab) {
+    func register(email: String, password: String, nickname: String, avatarId: String) async throws {
+        apply(try await api.register(RegisterRequest(email: email, password: password, nickname: nickname, avatarId: avatarId)))
+    }
+
+    func logout(revoke: Bool = true) async {
+        let token = refreshToken
+        clearSession()
+        if revoke, let token { try? await api.logout(refreshToken: token) }
+    }
+
+    private func apply(_ tokens: AuthTokens) {
+        if let old = currentUser?.id, old != tokens.user.id { removeDraft(for: old) }
+        session += 1
+        checked = nil
         accessToken = tokens.accessToken
         refreshToken = tokens.refreshToken
         currentUser = tokens.user
         persistAuth()
         showAuthSheet = false
-        selectedTab = pendingTab ?? defaultTab
+        selectedTab = pendingTab ?? pendingOrigin
         pendingTab = nil
     }
-    private func patchTokens(_ a: String, _ r: String) {
-        accessToken = a; refreshToken = r; persistAuth()
-    }
+
     private func clearSession() {
-        accessToken = nil; refreshToken = nil; currentUser = nil
-        UserDefaults.standard.removeObject(forKey: authKey)
+        if let owner = currentUser?.id { removeDraft(for: owner) }
+        session += 1
+        checked = nil
+        accessToken = nil
+        refreshToken = nil
+        currentUser = nil
+        defaults.removeObject(forKey: authKey)
+        if selectedTab == .create || selectedTab == .me { selectedTab = .plaza }
     }
-    func setCurrentUser(_ u: User) { currentUser = u; persistAuth() }
+
+    func setCurrentUser(_ user: User) {
+        guard user.id == currentUser?.id else { return }
+        currentUser = user
+        persistAuth()
+    }
+
+    func markCapsulesChanged() { changeRevision += 1 }
+
+    func remember(_ capsule: CapsuleDetail) { checked = (capsule, session, .now.addingTimeInterval(5)) }
+    func takeChecked(_ code: String) -> CapsuleDetail? {
+        defer { checked = nil }
+        guard let (cap, version, expires) = checked, cap.code == code, version == session, expires > .now else { return nil }
+        return cap
+    }
+
+    func loadDraft(for owner: String) -> Draft {
+        guard let data = defaults.data(forKey: "hellotime.draft.\(owner)"),
+              var draft = try? JSONDecoder().decode(Draft.self, from: data) else { return Draft() }
+        draft.openAt = DateUtil.clampOpen(draft.openAt)
+        return draft
+    }
+
+    func saveDraft(_ draft: Draft, for owner: String) {
+        guard currentUser?.id == owner, let data = try? JSONEncoder().encode(draft) else { return }
+        defaults.set(data, forKey: "hellotime.draft.\(owner)")
+    }
+
+    func removeDraft(for owner: String) { defaults.removeObject(forKey: "hellotime.draft.\(owner)") }
 
     func report(_ error: Error) {
-        if let e = error as? APIError, e.isUnauthorized {
-            clearSession(); banner = "登录已过期，请重新登录"
-        } else {
-            banner = (error as? LocalizedError)?.errorDescription ?? "发生未知错误"
-        }
+        guard !(error is CancellationError) else { return }
+        banner = (error as? LocalizedError)?.errorDescription ?? "发生未知错误"
     }
 
-    // MARK: - 持久化
     private func persistAuth() {
-        guard let rt = refreshToken, let u = currentUser,
-              let data = try? JSONEncoder().encode(PersistedAuth(refreshToken: rt, user: u)) else { return }
-        UserDefaults.standard.set(data, forKey: authKey)
-    }
-    private func hydrateAuth() {
-        guard let data = UserDefaults.standard.data(forKey: authKey),
-              let p = try? JSONDecoder().decode(PersistedAuth.self, from: data) else { return }
-        refreshToken = p.refreshToken
-        currentUser = p.user
-    }
-    func toggleTheme() {
-        theme = theme == .dark ? .light : .dark
-        UserDefaults.standard.set(theme.rawValue, forKey: themeKey)
-    }
-    private func hydrateTheme() {
-        if let raw = UserDefaults.standard.string(forKey: themeKey), let t = AppTheme(rawValue: raw) { theme = t }
+        guard let token = refreshToken, let user = currentUser,
+              let data = try? JSONEncoder().encode(PersistedAuth(refreshToken: token, user: user)) else { return }
+        defaults.set(data, forKey: authKey)
     }
 }
 
 private struct PersistedAuth: Codable {
     let refreshToken: String
     let user: User
-}
-
-extension User: Encodable {
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: CodingKeys.self)
-        try c.encode(id, forKey: .id); try c.encode(email, forKey: .email)
-        try c.encode(nickname, forKey: .nickname); try c.encode(avatarId, forKey: .avatarId)
-        try c.encode(createdAt, forKey: .createdAt)
-    }
-    enum CodingKeys: String, CodingKey { case id, email, nickname, avatarId, createdAt }
 }

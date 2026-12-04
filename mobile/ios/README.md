@@ -1,49 +1,42 @@
-# HelloTime Pro · iOS 原生（SwiftUI）
+# HelloTime Pro · 原生 iOS 2.0
 
-M5 移动客户端之一,**纯原生、零 webview**:用 **SwiftUI** 重建整套界面,跑在 iOS 模拟器/真机。
-与 `desktop/swiftui`（macOS）**共享逻辑层**(模型/APIClient/会话/主题,拷贝改写),仅视图层按移动 IA 重建——
-底部 **Tab Bar**（广场/开启/创建/我的）替代桌面顶部导航。`URLSession` 直连 `:9080` 复用 `/api/v1` 契约。
+SwiftUI 应用，最低支持 iOS 17。底部「广场／开启／创建／我的」各有独立导航栈。功能对照以 [RN 移动端参考](../react-native/README.md) 为准，服务端契约见 [OpenAPI](../../spec/api/openapi.yaml)。
 
-## 运行
+## 启动
+
+在仓库根目录启动应用。
 
 ```bash
-./scripts/hello start ios          # 编译 + 启模拟器 + 装 + 前台启动（port:None → status 显示 native）
-./scripts/hello stop ios
-# 或直接：
-cd mobile/ios && ./run             # = ./run（默认 iPhone）；IOS_SIM="iPhone 17" ./run 指定机型
-./build                            # xcodegen + xcodebuild（iphonesimulator，仅编译校验）
+./scripts/hello start ios
 ```
 
-后端默认 `http://127.0.0.1:9080`（`BACKEND_PROXY` 可覆盖,经 `HT_API_BASE` 构建设置注入 Info.plist 的 `APIBase`）。
-模拟器与宿主共享网络,`127.0.0.1:9080` 直达;真机需用局域网 IP。
+启动入口用 XcodeGen 生成工程、用 Xcode 编译，随后将 App 安装到 iPhone 模拟器。在命令前加 `IOS_SIM="iPhone 17 Pro"` 可指定设备，也可填写模拟器 UUID。默认优先使用已启动的 iPhone。API 默认访问本机 `127.0.0.1:9080`，联调可以用 `BACKEND_PROXY` 覆盖，分享链接的 Web 根地址通过 `WEB_BASE_URL` 指定。模拟器与真机应分别使用各自可达的服务器地址。
 
-## 工程形态
+## 功能对照
 
-- **XcodeGen**:提交 `project.yml`,`xcodegen generate` 生成 `.xcodeproj`（gitignored）。iOS app 不能纯 SwiftPM。
-- 依赖 **SVGView**（SwiftPM）——iOS 的 `UIImage` 不像 macOS `NSImage` 那样原生认 SVG,用它渲染后端头像/图标。
-- 结构:`Sources/{Models,Networking,Stores,Theme,Views}/` + `Resources/Info.plist`。
+| 页面 | 操作和预期结果 |
+|---|---|
+| 外观 | 时笺、琥珀各有明暗两种，独立保存偏好。两套外观均使用悬浮底栏，时笺用方角外框。琥珀筛选使用渐变滑块，搜索框和 AI 灵感卡使用圆角。顶部切换保留导航栈、表单、搜索和输入中的胶囊码。 |
+| 广场 | 最新／热门、状态、搜索与分页。时笺以火漆信封、刻度尺和启封章区分状态，琥珀以胶囊码配色、舱体和发光进度区分状态。统计计数跟随搜索，支持精选、就地输码和失败重试。 |
+| 开启与详情 | 输入和粘贴八位码自动查找。时笺倒计时使用数字过渡，琥珀使用翻页数字。服务端确认开启后播放拆封或开舱，随后显示正文。离页或进入后台停止轮询。 |
+| 创建 | 匿名先确认登录。时笺用标尺和日历，琥珀用十年星轨、日历和时钟表盘。两套选时器使用同一时间，UTC 日历年计算上限。 |
+| 草稿、AI 与回执 | 草稿按账号保存。手改标题、正文或时间可中止代笔写入。封存成功后按皮肤播放装信压印或合舱，随后可复制码与链接、查看详情或再写一枚。 |
+| 收藏与我的 | 可收藏自己的、未公开的、未开启的胶囊。个人统计显示六项计数，列表加载更多，删除或取消收藏后重读边界页。已开启的胶囊也可删除。 |
+| 账号与关于 | 注册、登录回跳、会话刷新、v2 头像、改资料和密码。时笺头像是票齿方形，琥珀头像是圆形渐变徽记。关于显示连接状态、API 版本及实际后端数据库。 |
 
-## 与 desktop/swiftui 的共享
+开启 iOS「减少动态效果」时，封存回执、倒计时数字和启封结果直接更新。
 
-| 层 | 来源 | 处理 |
-|---|---|---|
-| `Models.swift` / `DateUtil.swift` | desktop/swiftui | 逐字搬 |
-| `APIClient.swift` | desktop/swiftui | 逐字搬（仅 `resolveBaseURL` 改读 Info.plist `APIBase`,因模拟器不继承宿主环境变量） |
-| `Stores/AppStore.swift` | desktop/swiftui | 鉴权/主题/持久化逻辑复用;导航从 Route 栈改为 Tab + 登录 sheet |
-| `Theme/Tokens.swift` | desktop/swiftui | 手抄,`NSColor`→`UIColor` 动态色 |
-| `Theme/Components.swift` | desktop/swiftui | 纯 SwiftUI,零改 |
-| Views | **重建** | 底部 TabView + NavigationStack;`NSImage`→SVGView;`NSPasteboard`→`UIPasteboard`;自定义日期选择器→iOS 原生 `DatePicker` |
+## 验证入口
 
-## 已知点 / iOS 特有坑
+在原生 iOS 实现目录执行 `./test` 和 `./build`。设备流程、隔离测试库启动方式和实现说明见 [技术指南](TECHNICAL_GUIDE.md)。
 
-- **ATS 默认拦明文 HTTP** → `Resources/Info.plist` 开 `NSAppTransportSecurity`（本地网络例外）,否则 URLSession 到 `http://:9080` 被拦、后端零日志。
-- **UIImage 不认 SVG** → 加 SVGView 依赖渲染头像。
-- 自定义 DerivedData 路径 → `run` 用 `xcodebuild -showBuildSettings` 动态取 `TARGET_BUILD_DIR` 找 `.app`。
-- 头像/技术栈图标渲染时 SVGView 可能打印滤镜相关警告,良性。
+## 2.0 验证记录 · 2026-12-03
 
-## 验证（无 computer-use,编译 + 模拟器 + 后端日志）
+| 环境 | 实测结果 |
+|---|---|
+| Xcode / 独立单测 | iOS 模拟器构建通过。日期边界、整码粘贴、Unicode 和统计解码单测 10/10。2.0 令牌一致性检查通过。 |
+| iPhone 17 Pro · iOS 26.3 · SQLite | 查看广场统计并切换四种外观。输入半截码后换主题，补齐八位进入封存详情，后端记录一次按码查询。 |
+| iPhone 17 Pro · iOS 26.3 · PostgreSQL | 匿名创建确认可取消；注册后回到创建。换主题保留标题与正文，重启恢复草稿。打开琥珀表盘、封存、复制码并收藏。另一位作者的未公开胶囊可收藏，在到期时自动显示正文，被作者删除后旧码提示查无此码。「我的」能查看个人统计，取消删除后列表保留，确认删除后创建与收藏列表同步清空。 |
+| 双主题视觉复核 · iPhone 17 Pro · iOS 26.3 · SQLite | 检查四种外观、广场封存与开启卡片、注册头像，以及两种主题的封存和复制回执。用两枚会实际到期的胶囊验证倒计时、启封动效和正文出现时机。 |
 
-- `./build`:xcodegen + xcodebuild（iphonesimulator）编译通过。
-- `hello start ios`:编译 → 启模拟器 → 装 → 启动;status `ready`/`native`;后端日志出现该 app 的
-  `GET /api/v1/plaza/capsules?...&pageSize=15 200`、`GET /static/avatars/*.svg 200`（SVGView 渲染真实头像）;`hello stop` 干净停。
-- 核心旅程 E2E（XCUITest）:后续。
+真机、真实 LLM 和双库的完整场景矩阵仍待复验。

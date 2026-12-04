@@ -3,6 +3,7 @@
 import SwiftUI
 
 struct AvatarPicker: View {
+    @Environment(\.palette) private var palette
     let avatars: [Avatar]
     @Binding var selected: String?
 
@@ -13,11 +14,18 @@ struct AvatarPicker: View {
             ForEach(avatars) { a in
                 Button { selected = a.id } label: {
                     AvatarView(avatarId: a.id, nickname: a.name, size: 48)
-                        .overlay(Circle().stroke(Theme.brandPrimary, lineWidth: selected == a.id ? 3 : 0))
+                         .overlay {
+                            if selected == a.id {
+                                if palette.skin == .paper { Rectangle().strokeBorder(palette.signalPrimary, lineWidth: 2).padding(-3) }
+                                else { Circle().strokeBorder(palette.signalPrimary, lineWidth: 2).padding(-3) }
+                            }
+                        }
                         .padding(2)
                 }
                 .buttonStyle(.plain)
-                .help(a.name)
+                .accessibilityLabel(a.name)
+                .accessibilityIdentifier("avatar-\(a.id)")
+                .accessibilityAddTraits(selected == a.id ? .isSelected : [])
             }
         }
     }

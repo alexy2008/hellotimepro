@@ -15,13 +15,12 @@ echo "==> xcodegen generate"
 xcodegen generate --quiet
 
 echo "==> xcodebuild（iphonesimulator，仅编译）"
-xcodebuild build \
+xcodebuild -quiet build \
   -project HelloTimePro.xcodeproj \
   -scheme HelloTimePro \
   -sdk iphonesimulator \
   -destination 'generic/platform=iOS Simulator' \
   -configuration Debug \
-  CODE_SIGNING_ALLOWED=NO \
-  | tail -4
+  CODE_SIGNING_ALLOWED=NO
 
 echo "✅ iOS 构建校验通过"

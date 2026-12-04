@@ -1,0 +1,36 @@
+appId: ${APP_ID}
+---
+- tapOn: "我的"
+- extendedWaitUntil:
+    visible: "个人统计"
+    timeout: 12000
+- tapOn: "我收藏的"
+- extendedWaitUntil:
+    visible: ${TEST_TITLE}
+    timeout: 12000
+- launchApp
+- tapOn: "我的"
+- tapOn: "我创建的"
+- extendedWaitUntil:
+    visible:
+      id: delete-capsule
+    timeout: 10000
+- tapOn:
+    id: delete-capsule
+- assertVisible: "删除这枚胶囊？"
+- tapOn: "再想想"
+- assertVisible:
+    id: delete-capsule
+- tapOn:
+    id: delete-capsule
+- tapOn:
+    id: confirm-ok
+- extendedWaitUntil:
+    visible: "还没有创建任何胶囊"
+    timeout: 12000
+- launchApp
+- tapOn: "我的"
+- tapOn: "我收藏的"
+- extendedWaitUntil:
+    visible: "还没有收藏任何胶囊"
+    timeout: 12000

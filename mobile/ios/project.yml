@@ -15,9 +15,10 @@ packages:
 
 settings:
   base:
-    MARKETING_VERSION: "1.0"
+    MARKETING_VERSION: "2.0.0"
     CURRENT_PROJECT_VERSION: "1"
     SWIFT_VERSION: "5.0"
+    HT_WEB_BASE: "http://127.0.0.1:7173"
     HT_API_BASE: "http://127.0.0.1:9080"   # 后端地址（run 脚本可经 xcodebuild 覆盖）
 
 targets:
@@ -26,6 +27,10 @@ targets:
     platform: iOS
     sources:
       - Sources
+      - path: ../../spec/tokens/skins.json
+        buildPhase: resources
+      - path: ../../spec/avatars/v2/catalog.json
+        buildPhase: resources
       # 品牌 logo（广场顶栏），SVGView 从 bundle 渲染
       - path: Resources/logo.svg
         buildPhase: resources

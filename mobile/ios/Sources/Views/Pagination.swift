@@ -3,6 +3,7 @@
 import SwiftUI
 
 struct PaginationBar: View {
+    @Environment(\.palette) private var palette
     let page: Int
     let totalPages: Int
     var total: Int? = nil
@@ -13,7 +14,7 @@ struct PaginationBar: View {
             HStack(spacing: Space.s4) {
                 Button("上一页") { onChange(page - 1) }.buttonStyle(.ht(.ghost, .sm)).disabled(page <= 1)
                 Text("第 \(page) / \(totalPages) 页" + (total.map { " · 共 \($0) 条" } ?? ""))
-                    .font(.system(size: FontSize.sm)).foregroundStyle(Theme.textMuted)
+                    .font(.system(size: FontSize.sm)).foregroundStyle(palette.textMuted)
                 Button("下一页") { onChange(page + 1) }.buttonStyle(.ht(.ghost, .sm)).disabled(page >= totalPages)
             }
             .frame(maxWidth: .infinity)

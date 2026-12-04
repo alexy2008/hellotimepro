@@ -1,168 +1,290 @@
-// 创建胶囊（移动版）：标题(+AI生成) · AI 推荐 · 正文(计数) · 开启时间(iOS 原生 DatePicker + 预设) · 可见性。
-// = desktop/swiftui CreateView（自定义日期选择器换 iOS 原生 DatePicker；navigate/push 改 Tab/NavigationStack）。
 import SwiftUI
 
 struct CreateView: View {
     @Environment(AppStore.self) private var store
+    @Environment(\.palette) private var palette
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let owner: String
 
+    private enum FocusedField: Hashable { case title, content }
+    @FocusState private var focused: FocusedField?
     @State private var path: [String] = []
-    @State private var title = ""
-    @State private var content = ""
-    @State private var openAt = Date().addingTimeInterval(3600)
-    @State private var inPlaza = true
+    @State private var draft = Draft()
+    @State private var ready = false
+    @State private var receipt: CapsuleDetail?
+    @State private var receiptReady = false
+    @State private var codeVisible = false
     @State private var busy = false
-    @State private var err: String?
-
-    @State private var aiBusy = false
+    @State private var errorMessage: String?
+    @State private var aiTask: Task<Void, Never>?
     @State private var aiInfo: String?
-    @State private var aiGenerated = false
-
     @State private var recos: [CapsuleRecommendation] = []
     @State private var recoBusy = false
-    @State private var recoLoaded = false
-
-    private var minDate: Date { Date().addingTimeInterval(60) }
-    private var maxDate: Date { Date().addingTimeInterval(10 * 365 * 86_400) }
-    private var canSubmit: Bool { !title.trimmed.isEmpty && title.count <= 60 && !content.isEmpty && content.count <= 5000 }
+    @State private var recoError = false
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: Space.s5) {
-                    Text("这段文字会被上锁，直到你设定的时刻才能由任何人（包括你自己）开启。")
-                        .font(.system(size: FontSize.sm)).foregroundStyle(Theme.textSecondary)
-
-                    titleField
-                    if title.trimmed.isEmpty && !recos.isEmpty {
-                        RecommendationStrip(recos: recos, busy: recoBusy, disabled: aiBusy, onPick: pickReco, onRefresh: { Task { await loadRecos() } })
+            ScrollViewReader { scroll in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: Space.s4) {
+                        if let receipt { sealReceipt(receipt) }
+                        else if ready { form }
                     }
-                    contentField
-                    dateField
-
-                    HTAlert(variant: .info, text: "上锁后不可编辑、不可提前开启；可在「我的 → 我创建的」随时撤回。")
-                    if let err { HTAlert(variant: .danger, text: err) }
-
-                    Toggle(isOn: $inPlaza) {
-                        Text("发布到胶囊广场").font(.system(size: FontSize.base)).foregroundStyle(Theme.textSecondary)
-                    }
-                    .tint(Theme.signalPrimary)
-
-                    Button { submit() } label: {
-                        HStack { if busy { ProgressView().controlSize(.small) }; Text(busy ? "封存中…" : "🔒 上锁封存") }
-                            .frame(maxWidth: .infinity)
-                    }
-                    .buttonStyle(.ht(.primary, .lg, fullWidth: true)).disabled(busy || !canSubmit)
+                    .padding(Space.s4)
+                    .id("create-top")
                 }
-                .padding(.horizontal, Space.s4)
-                .padding(.vertical, Space.s5)
-            }
-            .background(Theme.surface0)
-            .navigationTitle("写给未来的信").navigationBarTitleDisplayMode(.inline)
-            .navigationDestination(for: String.self) { code in CapsuleDetailView(code: code) }
-        }
-        .task { if !recoLoaded { recoLoaded = true; await loadRecos() } }
-    }
-
-    private var titleField: some View {
-        VStack(alignment: .leading, spacing: Space.s2) {
-            FieldLabel(text: "标题", hint: "· 最多 60 字")
-            TextField("", text: $title, prompt: Text("给这枚胶囊起个名字").foregroundColor(Theme.textDisabled))
-                .fieldStyle()
-                .onChange(of: title) { if title.count > 60 { title = String(title.prefix(60)) } }
-            Button { aiGenerate() } label: {
-                HStack { if aiBusy { ProgressView().controlSize(.small) }; Text(aiBusy ? "生成中…" : aiGenerated ? "✨ 重新生成" : "✨ AI 生成正文") }
-                    .frame(maxWidth: .infinity)
-            }
-            .buttonStyle(.ht(.ghost, .md, fullWidth: true)).disabled(aiBusy)
-            if let aiInfo { Text(aiInfo).font(.system(size: FontSize.sm)).foregroundStyle(Theme.textSecondary) }
-        }
-    }
-
-    private var contentField: some View {
-        VStack(alignment: .leading, spacing: Space.s2) {
-            FieldLabel(text: "内容", hint: "· 最多 5000 字")
-            TextEditor(text: $content)
-                .font(.system(size: FontSize.base)).foregroundStyle(Theme.textPrimary)
-                .scrollContentBackground(.hidden).frame(minHeight: 180)
-                .padding(Space.s3).background(Theme.surface3)
-                .clipShape(RoundedRectangle(cornerRadius: Radius.md, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: Radius.md, style: .continuous).stroke(Theme.borderDefault, lineWidth: 1))
-                .onChange(of: content) { if content.count > 5000 { content = String(content.prefix(5000)) } }
-            Text("\(content.count) / 5000").font(.system(size: FontSize.xs)).foregroundStyle(Theme.textDisabled)
-                .frame(maxWidth: .infinity, alignment: .trailing)
-        }
-    }
-
-    private var dateField: some View {
-        VStack(alignment: .leading, spacing: Space.s3) {
-            FieldLabel(text: "开启时间", hint: "· 最早 60 秒后")
-            DatePicker("", selection: $openAt, in: minDate...maxDate, displayedComponents: [.date, .hourAndMinute])
-                .datePickerStyle(.compact).labelsHidden().tint(Theme.signalPrimary)
-            // 快速预设（横向滚动避免溢出）
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: Space.s2) {
-                    preset("1 分钟后") { Date().addingTimeInterval(70) }
-                    preset("1 小时后") { Date().addingTimeInterval(3600) }
-                    preset("明天 9:00") { tomorrowAt9() }
-                    preset("1 年后") { Calendar.current.date(byAdding: .year, value: 1, to: Date()) ?? Date() }
-                    preset("2030.01.01") { Calendar.current.date(from: DateComponents(year: 2030, month: 1, day: 1)) ?? Date() }
+                .onChange(of: receipt?.id) {
+                    if receipt != nil { scroll.scrollTo("create-top", anchor: .top) }
                 }
             }
+            .background(palette.surface0)
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle("写一枚胶囊").navigationBarTitleDisplayMode(.inline)
+            .mobileAppearance()
+            .toolbar {
+                ToolbarItemGroup(placement: .keyboard) {
+                    Spacer()
+                    Button("收起键盘") { focused = nil }.accessibilityIdentifier("create-keyboard-done")
+                }
+            }
+            .navigationDestination(for: String.self) { CapsuleDetailView(code: $0) }
         }
+        .task {
+            guard !ready else { return }
+            draft = store.loadDraft(for: owner)
+            ready = true
+            await loadRecos()
+        }
+        .onChange(of: draft) { if ready { store.saveDraft(draft, for: owner) } }
+        .onChange(of: store.tabReselectCount) {
+            if store.selectedTab == .create { path.removeAll() }
+        }
+        .onDisappear { stopAI() }
     }
 
-    private func preset(_ label: String, _ make: @escaping () -> Date) -> some View {
-        Button(label) { openAt = make() }.buttonStyle(.ht(.ghost, .sm))
-    }
-    private func tomorrowAt9() -> Date {
-        let cal = Calendar.current
-        let t = cal.date(byAdding: .day, value: 1, to: Date()) ?? Date()
-        return cal.date(bySettingHour: 9, minute: 0, second: 0, of: t) ?? t
+    private var form: some View {
+        VStack(alignment: .leading, spacing: Space.s4) {
+            VStack(alignment: .leading, spacing: Space.s3) {
+                RecommendationStrip(recos: recos, busy: recoBusy, disabled: aiTask != nil || busy,
+                                    onPick: { writeAI($0.title) }, onRefresh: { Task { await loadRecos() } })
+                if recoError { Text("推荐加载失败，可以点击「换一批」重试。").font(.footnote).foregroundStyle(palette.textMuted) }
+
+                FieldLabel(text: "标题")
+                TextField("给这枚胶囊起个名字", text: field(\.title, limit: 60))
+                    .fieldStyle().focused($focused, equals: .title).accessibilityIdentifier("create-title")
+                FieldLabel(text: "正文")
+                TextEditor(text: field(\.content, limit: 5000))
+                    .font(.body).foregroundStyle(palette.textPrimary).scrollContentBackground(.hidden)
+                    .frame(minHeight: 126).padding(Space.s2)
+                    .background(palette.surface3, in: RoundedRectangle(cornerRadius: palette.radius.md))
+                    .focused($focused, equals: .content).accessibilityIdentifier("create-content")
+                Text("\(draft.content.unicodeScalars.count) / 5000").font(.footnote).foregroundStyle(palette.textMuted)
+                HStack {
+                    Button(aiTask == nil ? "AI 代笔" : "正在代笔…") { writeAI() }
+                        .buttonStyle(.ht(.ghost)).disabled(busy || aiTask != nil).accessibilityIdentifier("create-ai")
+                    if aiTask != nil { Button("停止代笔") { stopAI() }.buttonStyle(.ht(.ghost, .sm)) }
+                }
+                if let aiInfo { HTAlert(variant: .success, text: aiInfo) }
+            }
+            .cardStyle(padding: Space.s4)
+            VStack(alignment: .leading, spacing: Space.s3) {
+                Text("何时开启？").font(palette.display(FontSize.lg))
+                OpeningTimePicker(value: Binding(get: { draft.openAt }, set: { value in edit { $0.openAt = value } }))
+                presets
+                HStack {
+                    Text("公开到广场").accessibilityHidden(true)
+                    Spacer()
+                    Toggle("公开到广场", isOn: $draft.inPlaza)
+                        .labelsHidden().accessibilityIdentifier("create-inplaza")
+                }
+            }
+            .cardStyle(padding: Space.s4)
+            if let errorMessage { HTAlert(variant: .danger, text: errorMessage) }
+            Text("封存后，内容和开启时间都不能再修改；可以在「我创建的」里删除。")
+                .font(.footnote).foregroundStyle(palette.textSecondary)
+            Button(busy ? "封存中…" : "封存胶囊") { submit() }
+                .buttonStyle(.ht(.primary, .lg, fullWidth: true)).disabled(busy)
+                .accessibilityIdentifier("create-submit")
+        }
+        .foregroundStyle(palette.textPrimary)
     }
 
-    private func aiGenerate() { runAi(rawTitle: title) }
-    private func pickReco(_ r: CapsuleRecommendation) { title = r.title; content = ""; aiGenerated = false; runAi(rawTitle: r.title) }
+    private var presets: some View {
+        ScrollView(.horizontal) {
+            HStack(spacing: Space.s2) {
+                preset("约 2 分钟", "1m") { .now.addingTimeInterval(125) }
+                preset("明天 9:00", "tm") {
+                    presetDay(.day, 1)
+                }
+                preset("一周后", "1w") { presetDay(.day, 7) }
+                preset("一月后", "1mo") { presetDay(.month, 1) }
+                preset("一年后", "1y") { presetDay(.year, 1) }
+                preset("五年后", "5y") { presetDay(.year, 5) }
+                preset("十年后", "10y") { DateUtil.openBounds().upperBound }
+            }
+        }.scrollIndicators(.hidden)
+    }
 
-    private func runAi(rawTitle: String) {
-        let t = rawTitle.trimmed
-        let autoTitle = t.isEmpty
-        aiBusy = true; err = nil; aiInfo = nil
-        Task {
-            defer { aiBusy = false }
+    private func presetDay(_ component: Calendar.Component, _ amount: Int) -> Date {
+        let date = Calendar.current.date(byAdding: component, value: amount, to: .now) ?? .now
+        return Calendar.current.date(bySettingHour: 9, minute: 0, second: 0, of: date) ?? date
+    }
+
+    private func preset(_ title: String, _ id: String, _ time: @escaping () -> Date) -> some View {
+        Button(title) { edit { $0.openAt = DateUtil.clampOpen(time()) } }
+            .buttonStyle(.ht(.ghost, .sm)).accessibilityIdentifier("openat-preset-\(id)")
+    }
+
+    private func sealReceipt(_ cap: CapsuleDetail) -> some View {
+        let paper = palette.skin == .paper
+        return VStack(alignment: paper ? .leading : .center, spacing: Space.s4) {
+            if receiptReady {
+                CapsuleArtwork(palette: palette, code: cap.code, separation: 0, letter: 0, seal: 1)
+                    .frame(maxWidth: 252).frame(maxWidth: .infinity)
+            } else {
+                CapsuleCeremony(code: cap.code, opening: false) {
+                    withAnimation(reduceMotion ? nil : .easeOut(duration: 0.25)) { receiptReady = true }
+                }
+                .id(cap.id)
+                Text("正在封存…").font(.footnote).foregroundStyle(palette.textMuted)
+            }
+            if receiptReady {
+                Text("封存完成").font(palette.display(FontSize.xxl)).accessibilityIdentifier("sealed-receipt")
+                Text(paper ? "《\(cap.title)》" : cap.title).fontWeight(.semibold)
+                HStack(spacing: Space.s1) {
+                    ForEach(Array(cap.code.enumerated()), id: \.offset) { index, char in
+                        if index == 4 { Spacer().frame(width: Space.s1) }
+                        Text(String(char)).font(.system(.subheadline, design: .monospaced).weight(.semibold))
+                            .frame(maxWidth: .infinity, minHeight: 37)
+                            .background(palette.surface3, in: RoundedRectangle(cornerRadius: palette.radius.sm))
+                            .opacity(reduceMotion || codeVisible ? 1 : 0)
+                            .offset(y: paper && !reduceMotion && !codeVisible ? 8 : 0)
+                            .rotation3DEffect(.degrees(paper || reduceMotion || codeVisible ? 0 : -85),
+                                              axis: (x: 1, y: 0, z: 0), anchor: .bottom)
+                            .animation(reduceMotion ? nil : .easeOut(duration: 0.28).delay(Double(index) * 0.045), value: codeVisible)
+                    }
+                }
+                .accessibilityElement(children: .ignore).accessibilityLabel(cap.code).accessibilityIdentifier("seal-code")
+                .task {
+                    if !reduceMotion { try? await Task.sleep(for: .milliseconds(50)) }
+                    if !Task.isCancelled { codeVisible = true }
+                }
+                Text("开启于 \(DateUtil.fmtDateTime(cap.openAt))").font(.footnote).foregroundStyle(palette.textMuted)
+                CapsuleCopyActions(code: cap.code)
+                Button("查看这枚胶囊") { path.append(cap.code) }.buttonStyle(.ht(.primary, .md, fullWidth: true))
+                Button("再写一枚") { receipt = nil; aiInfo = nil }.buttonStyle(.ht(.ghost, .md, fullWidth: true))
+            }
+        }
+        .foregroundStyle(palette.textPrimary).cardStyle()
+    }
+
+    private func field(_ path: WritableKeyPath<Draft, String>, limit: Int) -> Binding<String> {
+        Binding(get: { draft[keyPath: path] }, set: { text in edit { $0[keyPath: path] = text.limitedScalars(limit) } })
+    }
+
+    private func edit(_ transform: (inout Draft) -> Void) {
+        stopAI()
+        aiInfo = nil
+        errorMessage = nil
+        transform(&draft)
+    }
+
+    private func stopAI() { aiTask?.cancel(); aiTask = nil }
+
+    private func writeAI(_ recommendation: String? = nil) {
+        guard aiTask == nil, !busy else { return }
+        if let recommendation { draft.title = recommendation.limitedScalars(60) }
+        let title = draft.title.trimmed
+        errorMessage = nil
+        aiInfo = nil
+        aiTask = Task {
+            defer { if !Task.isCancelled { aiTask = nil } }
             do {
-                let s = try await store.api.suggestCapsule(title: t.isEmpty ? nil : t)
-                content = s.content
-                if let d = DateUtil.parse(s.openAt) { openAt = min(max(d, minDate), maxDate) }
-                aiGenerated = true
-                if let aiTitle = s.title, autoTitle, title.trimmed.isEmpty { title = aiTitle }
-                let source = s.generatedBy == "local-template" ? "本地模板（LLM 未启用）" : s.generatedBy
-                let note = (s.title != nil && autoTitle) ? "标题与正文均由 AI 生成" : "已为你生成正文"
-                aiInfo = "\(note)，建议 \(s.openInDays) 天后开启 · 来源：\(source)"
-            } catch { err = (error as? LocalizedError)?.errorDescription ?? "AI 生成失败，请稍后重试" }
+                let suggestion = try await store.api.suggestCapsule(title: title.isEmpty ? nil : title)
+                try Task.checkCancellation()
+                guard store.currentUser?.id == owner else { return }
+                if title.isEmpty, let generated = suggestion.title { draft.title = generated.limitedScalars(60) }
+                if let time = DateUtil.parse(suggestion.openAt) { draft.openAt = DateUtil.clampOpen(time) }
+                let body = suggestion.content.limitedScalars(5000)
+                if reduceMotion { draft.content = body }
+                else {
+                    let chars = Array(body.unicodeScalars)
+                    let step = max(5, (chars.count + 79) / 80)
+                    for count in stride(from: step, to: chars.count, by: step) {
+                        try Task.checkCancellation()
+                        draft.content = String(String.UnicodeScalarView(chars.prefix(count)))
+                        try await Task.sleep(for: .milliseconds(16))
+                    }
+                    try Task.checkCancellation()
+                    draft.content = body
+                }
+                let source = suggestion.generatedBy == "local-template" ? "本地模板" : suggestion.generatedBy
+                aiInfo = "已为你代笔 · 建议 \(suggestion.openInDays) 天后开启 · \(source)"
+            } catch {
+                if !Task.isCancelled { errorMessage = "AI 暂时没有回应，请稍后再试" }
+            }
         }
     }
 
     private func loadRecos() async {
+        guard !recoBusy else { return }
         recoBusy = true
         defer { recoBusy = false }
-        do {
-            let list = try await store.api.capsuleRecommendations(count: 4)
-            if !list.items.isEmpty { recos = list.items }
-        } catch { /* 锦上添花，失败静默 */ }
+        do { recos = try await store.api.capsuleRecommendations().items; recoError = false }
+        catch { if !Task.isCancelled { recoError = true } }
     }
 
     private func submit() {
-        busy = true; err = nil
+        guard !busy else { return }
+        stopAI()
+        let snapshot = draft
+        let bounds = DateUtil.openBounds()
+        if snapshot.title.trimmed.isEmpty { errorMessage = "先给这枚胶囊起个标题"; return }
+        if snapshot.content.trimmed.isEmpty { errorMessage = "还没写内容呢，写点什么吧"; return }
+        if snapshot.openAt < bounds.lowerBound { errorMessage = "开启时间至少要在 1 分钟之后"; return }
+        if snapshot.openAt > bounds.upperBound { errorMessage = "开启时间不能超过 10 年"; return }
+
+        focused = nil
+        busy = true
+        errorMessage = nil
+        let session = store.session
         Task {
             defer { busy = false }
             do {
-                let created = try await store.api.createCapsule(
-                    CreateCapsuleRequest(title: title.trimmed, content: content, openAt: DateUtil.iso(from: openAt), inPlaza: inPlaza))
-                path.append(created.code)
-                title = ""; content = ""; aiGenerated = false; aiInfo = nil
-            } catch { err = (error as? LocalizedError)?.errorDescription ?? "创建失败" }
+                let cap = try await store.api.createCapsule(CreateCapsuleRequest(
+                    title: snapshot.title.trimmed, content: snapshot.content,
+                    openAt: DateUtil.iso(from: snapshot.openAt), inPlaza: snapshot.inPlaza))
+                guard session == store.session else { return }
+                if draft == snapshot { draft = Draft() }
+                store.markCapsulesChanged()
+                codeVisible = reduceMotion
+                receiptReady = reduceMotion
+                receipt = cap
+            } catch {
+                if session == store.session { errorMessage = (error as? LocalizedError)?.errorDescription ?? "封存失败，请稍后再试" }
+            }
         }
     }
 }
 
-extension String { var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) } }
+struct CapsuleCopyActions: View {
+    @Environment(AppStore.self) private var store
+    let code: String
+    @State private var notice: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Space.s2) {
+            HStack {
+                Button("复制胶囊码") {
+                    UIPasteboard.general.string = code
+                    notice = "已复制胶囊码"
+                }.accessibilityIdentifier("copy-code")
+                Button("复制链接") {
+                    UIPasteboard.general.string = store.api.shareURL(code: code).absoluteString
+                    notice = "已复制链接"
+                }.accessibilityIdentifier("copy-link")
+            }.buttonStyle(.ht(.ghost, .sm))
+            if let notice { Text(notice).font(.footnote) }
+        }
+    }
+}

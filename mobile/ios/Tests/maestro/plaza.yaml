@@ -1,0 +1,34 @@
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible: "广场概览"
+    timeout: 25000
+- tapOn:
+    id: skin-paper
+- waitForAnimationToEnd
+- takeScreenshot: ${EVIDENCE}/paper
+- tapOn:
+    id: theme-toggle
+- waitForAnimationToEnd
+- takeScreenshot: ${EVIDENCE}/paper-switched
+- tapOn:
+    id: skin-amber
+- waitForAnimationToEnd
+- takeScreenshot: ${EVIDENCE}/amber
+- tapOn:
+    id: theme-toggle
+- waitForAnimationToEnd
+- takeScreenshot: ${EVIDENCE}/amber-switched
+- tapOn:
+    id: code-input
+- inputText: plaz
+- tapOn:
+    id: skin-paper
+- tapOn:
+    id: code-input
+- inputText: a430
+- extendedWaitUntil:
+    visible: "还没到开启的时候"
+    timeout: 10000
+- assertNotVisible:
+    id: detail-content

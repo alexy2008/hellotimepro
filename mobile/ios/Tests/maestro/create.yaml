@@ -1,0 +1,97 @@
+appId: ${APP_ID}
+---
+- extendedWaitUntil:
+    visible:
+      id: home-create
+    timeout: 20000
+- tapOn:
+    id: home-create
+- assertVisible: "登录后才能写胶囊"
+- tapOn: "再逛逛"
+- assertVisible:
+    id: home-create
+- tapOn:
+    id: home-create
+- tapOn: "去登录"
+- tapOn: "注册"
+- tapOn:
+    id: auth-email
+- inputText: ${TEST_EMAIL}
+- tapOn:
+    id: auth-nickname
+- inputText: ${TEST_NICKNAME}
+- tapOn:
+    id: auth-password
+- inputText: ${TEST_PASSWORD}
+- tapOn:
+    id: auth-keyboard-done
+- scrollUntilVisible:
+    element:
+      id: auth-submit
+    direction: DOWN
+- tapOn:
+    id: auth-submit
+- extendedWaitUntil:
+    visible:
+      id: create-title
+    timeout: 18000
+- tapOn:
+    id: skin-paper
+- tapOn:
+    id: create-title
+- inputText: ${TEST_TITLE}
+- tapOn:
+    id: create-content
+- inputText: "HelloTime native SwiftUI"
+- tapOn:
+    id: skin-amber
+- assertVisible: ${TEST_TITLE}
+- assertVisible: "HelloTime native SwiftUI"
+- tapOn:
+    id: create-keyboard-done
+- scrollUntilVisible:
+    element:
+      id: create-openat
+    direction: DOWN
+- tapOn:
+    id: create-openat
+- scrollUntilVisible:
+    element:
+      id: amber-clock
+    direction: DOWN
+    visibilityPercentage: 55
+- takeScreenshot: ${EVIDENCE}/clock
+- scrollUntilVisible:
+    element:
+      id: openat-confirm
+    direction: DOWN
+- tapOn:
+    id: openat-confirm
+- scrollUntilVisible:
+    element:
+      id: create-inplaza
+    direction: DOWN
+- tapOn:
+    id: create-inplaza
+- scrollUntilVisible:
+    element:
+      id: create-submit
+    direction: DOWN
+- tapOn:
+    id: create-submit
+- extendedWaitUntil:
+    visible: "封存完成"
+    timeout: 16000
+- takeScreenshot: ${EVIDENCE}/receipt
+- tapOn:
+    id: copy-code
+- assertVisible: "已复制胶囊码"
+- tapOn: "查看这枚胶囊"
+- assertVisible: "还没到开启的时候"
+- scrollUntilVisible:
+    element:
+      id: favorite-button
+    direction: DOWN
+- tapOn:
+    id: favorite-button
+- assertVisible: "取消收藏"

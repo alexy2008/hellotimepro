@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname -- "$0")"
+tmp="$(mktemp -d "${TMPDIR:-/tmp}/hellotime-ios-test.XXXXXX")"
+trap 'rm -rf -- "$tmp"' EXIT
+xcrun swiftc Sources/Models/{CodeUtil,DateUtil,Models}.swift Tests/main.swift -o "$tmp/tests"
+"$tmp/tests"
