@@ -165,6 +165,7 @@ HelloTime Pro 是 [HelloTimeByClaude](https://github.com/<owner>/HelloTimeByClau
 | M0 设计与基础设施 · M1 参考栈 · M2 第一批扩散 | ✅ 已验收 |
 | M3 全面扩散（20 个 Web 实现全绿） | ✅ 已验收（2026-06-13） |
 | M5 全端扩散（6 桌面 + 5 移动） | ✅ 已验收（2026-07-06） |
+| 移动端 2.0（5 端：双皮肤 × 明暗、统计、v2 头像） | ✅ 已完成（2026-12-04；真机与真实 LLM 待验） |
 | M6 桌面端重构（5 个 Web 壳 + 5 个原生端） | ✅ 主线完成（2026-12-02；Flutter / JavaFX 的 Windows、Linux 版延后） |
 | M4 打磨与发布 | 🔄 进行中 |
 

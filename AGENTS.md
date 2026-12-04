@@ -11,7 +11,7 @@
 - 已完成：规范（`spec/`）、参考后端 **FastAPI**、参考前端 **React**、契约测试与 UI 冒烟。
 - 已升级：全部 10 个后端（均已静态评审）；全部 5 个前端（明细见升级指南第 5 节进度表）。
 - 全部 5 个全栈已完成升级与静态复核修复（2026-11-25）。
-- 桌面端已在 M6 重做：5 个 Web 壳内嵌 2.0 前端，5 个原生端（swiftui / winui3 / qt-pyside / flutter / javafx）直接实现 2.0，设计与进度见 [`docs/06-desktop-native.md`](docs/06-desktop-native.md)。移动端仍为 1.x，留到下一轮。
+- 桌面端已在 M6 重做：5 个 Web 壳内嵌 2.0 前端，5 个原生端（swiftui / winui3 / qt-pyside / flutter / javafx）直接实现 2.0，设计与进度见 [`docs/06-desktop-native.md`](docs/06-desktop-native.md)。移动端 5 个实现已于 2026-12-04 升级到 2.0，方案见 [`docs/07-mobile-2.0.md`](docs/07-mobile-2.0.md)，对比见 [`docs/mobile-comparison.md`](docs/mobile-comparison.md)。
 - 五套前端都已完成复核修复。全栈的接口层对照升级指南第 1 节（含两批后端补充的坑），页面层对照第 2 节的换肤、异步请求、分页和错误状态清单。进度表区分升级时的双库冒烟记录与修复后的静态检查。
 - **升级任何实现之前，先读 [`docs/05-upgrade-2.0.md`](docs/05-upgrade-2.0.md)**：其中有逐条清单、验证目标、多 agent 并行时的规矩和进度表。
 

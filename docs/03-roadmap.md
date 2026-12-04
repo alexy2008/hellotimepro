@@ -791,6 +791,15 @@
 - **Flutter「时砂」macOS 版已实现**（2026-12-01），支持 `hello start flutter`。Windows / Linux 延后。[工程与验证记录](../desktop/flutter/README.md)。
 - **JavaFX「旋光」macOS 版已实现**（2026-12-02，`desktop/javafx`，`hello start javafx`）。真 3D 钛金属胶囊、翻页时钟、保险箱旋钮；OpenJDK 26 + OpenJFX 25 + Maven，11 项离线单测，jpackage 打 `.app`。Windows / Linux 延后，截图巡检未做。[工程与验证记录](../desktop/javafx/README.md)。
 
+### 移动端 2.0 升级（已完成，2026-12-04）
+
+**状态**：✅ 五端完成。方案 [`07-mobile-2.0.md`](07-mobile-2.0.md)（2026-12-02 提案），横向对比 [`mobile-comparison.md`](mobile-comparison.md)（按 2.0 重写）。
+
+- **范围**：ios、android、flutter-mobile、react-native、wechat 全部实现 Web 2.0 的时笺 / 琥珀双皮肤 × 明暗、广场与个人统计、v2 头像、两套选时器、八格码与严格的时间边界；只改各端 `mobile/<实现>/`，不动公共规范、脚本和后端。
+- **顺序**：RN 先行定功能清单 → iOS 定视觉 → Android、Flutter、小程序同时对照 RN 与 iOS。
+- **验证**：每端新增 `./test`（iOS 10、Android 8、Flutter 8、RN 9、小程序 8）；模拟器 / 微信开发者工具上用独立测试库实测 PostgreSQL 与 SQLite（Flutter 的 PostgreSQL 只核对广场）。
+- **待补**：真机（含小程序真机联网与转发）、真实 LLM、Flutter 在 PostgreSQL 上的完整流程、五端轮换的跨端互验。
+
 ## 4. 并行策略
 
 - `main` 分支永远可运行
