@@ -8,8 +8,10 @@ class FieldError {
   final String field;
   final String message;
   const FieldError({required this.field, required this.message});
-  factory FieldError.fromJson(Map<String, dynamic> j) =>
-      FieldError(field: j['field'] as String? ?? '', message: j['message'] as String? ?? '');
+  factory FieldError.fromJson(Map<String, dynamic> j) => FieldError(
+    field: j['field'] as String? ?? '',
+    message: j['message'] as String? ?? '',
+  );
 }
 
 /// 把响应包装失败映射成异常，便于上层 try/catch（= React ApiError）。
@@ -28,13 +30,18 @@ class Pagination {
   final int pageSize;
   final int total;
   final int totalPages;
-  const Pagination({required this.page, required this.pageSize, required this.total, required this.totalPages});
+  const Pagination({
+    required this.page,
+    required this.pageSize,
+    required this.total,
+    required this.totalPages,
+  });
   factory Pagination.fromJson(Map<String, dynamic> j) => Pagination(
-        page: j['page'] as int? ?? 1,
-        pageSize: j['pageSize'] as int? ?? 0,
-        total: j['total'] as int? ?? 0,
-        totalPages: j['totalPages'] as int? ?? 0,
-      );
+    page: j['page'] as int? ?? 1,
+    pageSize: j['pageSize'] as int? ?? 0,
+    total: j['total'] as int? ?? 0,
+    totalPages: j['totalPages'] as int? ?? 0,
+  );
 }
 
 class Avatar {
@@ -42,21 +49,28 @@ class Avatar {
   final String name;
   final String primaryColor;
   final String? svgUrl;
-  const Avatar({required this.id, required this.name, required this.primaryColor, this.svgUrl});
+  const Avatar({
+    required this.id,
+    required this.name,
+    required this.primaryColor,
+    this.svgUrl,
+  });
   factory Avatar.fromJson(Map<String, dynamic> j) => Avatar(
-        id: j['id'] as String,
-        name: j['name'] as String? ?? '',
-        primaryColor: j['primaryColor'] as String? ?? '#6b46ff',
-        svgUrl: j['svgUrl'] as String?,
-      );
+    id: j['id'] as String,
+    name: j['name'] as String? ?? '',
+    primaryColor: j['primaryColor'] as String? ?? '#6b46ff',
+    svgUrl: j['svgUrl'] as String?,
+  );
 }
 
 class UserBrief {
   final String nickname;
   final String avatarId;
   const UserBrief({required this.nickname, required this.avatarId});
-  factory UserBrief.fromJson(Map<String, dynamic> j) =>
-      UserBrief(nickname: j['nickname'] as String? ?? '', avatarId: j['avatarId'] as String? ?? '');
+  factory UserBrief.fromJson(Map<String, dynamic> j) => UserBrief(
+    nickname: j['nickname'] as String? ?? '',
+    avatarId: j['avatarId'] as String? ?? '',
+  );
 }
 
 class User {
@@ -73,14 +87,19 @@ class User {
     required this.createdAt,
   });
   factory User.fromJson(Map<String, dynamic> j) => User(
-        id: j['id'] as String,
-        email: j['email'] as String? ?? '',
-        nickname: j['nickname'] as String? ?? '',
-        avatarId: j['avatarId'] as String? ?? '',
-        createdAt: j['createdAt'] as String? ?? '',
-      );
-  Map<String, dynamic> toJson() =>
-      {'id': id, 'email': email, 'nickname': nickname, 'avatarId': avatarId, 'createdAt': createdAt};
+    id: j['id'] as String,
+    email: j['email'] as String? ?? '',
+    nickname: j['nickname'] as String? ?? '',
+    avatarId: j['avatarId'] as String? ?? '',
+    createdAt: j['createdAt'] as String? ?? '',
+  );
+  Map<String, dynamic> toJson() => {
+    'id': id,
+    'email': email,
+    'nickname': nickname,
+    'avatarId': avatarId,
+    'createdAt': createdAt,
+  };
 }
 
 /// 列表项与详情共享的基础字段。
@@ -112,19 +131,19 @@ class CapsuleListItem {
     this.contentPreview,
   });
   factory CapsuleListItem.fromJson(Map<String, dynamic> j) => CapsuleListItem(
-        id: j['id'] as String,
-        code: j['code'] as String? ?? '',
-        title: j['title'] as String? ?? '',
-        creator: UserBrief.fromJson(j['creator'] as Map<String, dynamic>),
-        openAt: j['openAt'] as String? ?? '',
-        createdAt: j['createdAt'] as String? ?? '',
-        inPlaza: j['inPlaza'] as bool? ?? false,
-        favoriteCount: j['favoriteCount'] as int? ?? 0,
-        isOpened: j['isOpened'] as bool? ?? false,
-        favoritedByMe: j['favoritedByMe'] as bool? ?? false,
-        favoritedAt: j['favoritedAt'] as String?,
-        contentPreview: j['contentPreview'] as String?,
-      );
+    id: j['id'] as String,
+    code: j['code'] as String? ?? '',
+    title: j['title'] as String? ?? '',
+    creator: UserBrief.fromJson(j['creator'] as Map<String, dynamic>),
+    openAt: j['openAt'] as String? ?? '',
+    createdAt: j['createdAt'] as String? ?? '',
+    inPlaza: j['inPlaza'] as bool? ?? false,
+    favoriteCount: j['favoriteCount'] as int? ?? 0,
+    isOpened: j['isOpened'] as bool? ?? false,
+    favoritedByMe: j['favoritedByMe'] as bool? ?? false,
+    favoritedAt: j['favoritedAt'] as String?,
+    contentPreview: j['contentPreview'] as String?,
+  );
 }
 
 class CapsuleDetail {
@@ -153,32 +172,37 @@ class CapsuleDetail {
     this.content,
   });
   factory CapsuleDetail.fromJson(Map<String, dynamic> j) => CapsuleDetail(
-        id: j['id'] as String,
-        code: j['code'] as String? ?? '',
-        title: j['title'] as String? ?? '',
-        creator: UserBrief.fromJson(j['creator'] as Map<String, dynamic>),
-        openAt: j['openAt'] as String? ?? '',
-        createdAt: j['createdAt'] as String? ?? '',
-        inPlaza: j['inPlaza'] as bool? ?? false,
-        favoriteCount: j['favoriteCount'] as int? ?? 0,
-        isOpened: j['isOpened'] as bool? ?? false,
-        favoritedByMe: j['favoritedByMe'] as bool? ?? false,
-        content: j['content'] as String?,
-      );
+    id: j['id'] as String,
+    code: j['code'] as String? ?? '',
+    title: j['title'] as String? ?? '',
+    creator: UserBrief.fromJson(j['creator'] as Map<String, dynamic>),
+    openAt: j['openAt'] as String? ?? '',
+    createdAt: j['createdAt'] as String? ?? '',
+    inPlaza: j['inPlaza'] as bool? ?? false,
+    favoriteCount: j['favoriteCount'] as int? ?? 0,
+    isOpened: j['isOpened'] as bool? ?? false,
+    favoritedByMe: j['favoritedByMe'] as bool? ?? false,
+    content: j['content'] as String?,
+  );
 
-  CapsuleDetail copyWith({int? favoriteCount, bool? favoritedByMe, bool? isOpened, String? content}) => CapsuleDetail(
-        id: id,
-        code: code,
-        title: title,
-        creator: creator,
-        openAt: openAt,
-        createdAt: createdAt,
-        inPlaza: inPlaza,
-        favoriteCount: favoriteCount ?? this.favoriteCount,
-        isOpened: isOpened ?? this.isOpened,
-        favoritedByMe: favoritedByMe ?? this.favoritedByMe,
-        content: content ?? this.content,
-      );
+  CapsuleDetail copyWith({
+    int? favoriteCount,
+    bool? favoritedByMe,
+    bool? isOpened,
+    String? content,
+  }) => CapsuleDetail(
+    id: id,
+    code: code,
+    title: title,
+    creator: creator,
+    openAt: openAt,
+    createdAt: createdAt,
+    inPlaza: inPlaza,
+    favoriteCount: favoriteCount ?? this.favoriteCount,
+    isOpened: isOpened ?? this.isOpened,
+    favoritedByMe: favoritedByMe ?? this.favoritedByMe,
+    content: content ?? this.content,
+  );
 }
 
 class AuthTokens {
@@ -195,21 +219,26 @@ class AuthTokens {
     required this.user,
   });
   factory AuthTokens.fromJson(Map<String, dynamic> j) => AuthTokens(
-        accessToken: j['accessToken'] as String,
-        refreshToken: j['refreshToken'] as String,
-        accessTokenExpiresIn: j['accessTokenExpiresIn'] as int? ?? 0,
-        refreshTokenExpiresIn: j['refreshTokenExpiresIn'] as int?,
-        user: User.fromJson(j['user'] as Map<String, dynamic>),
-      );
+    accessToken: j['accessToken'] as String,
+    refreshToken: j['refreshToken'] as String,
+    accessTokenExpiresIn: j['accessTokenExpiresIn'] as int? ?? 0,
+    refreshTokenExpiresIn: j['refreshTokenExpiresIn'] as int?,
+    user: User.fromJson(j['user'] as Map<String, dynamic>),
+  );
 }
 
 /// /auth/refresh 的 data（仅 token 对）。
 class RefreshedTokens {
   final String accessToken;
   final String refreshToken;
-  const RefreshedTokens({required this.accessToken, required this.refreshToken});
-  factory RefreshedTokens.fromJson(Map<String, dynamic> j) =>
-      RefreshedTokens(accessToken: j['accessToken'] as String, refreshToken: j['refreshToken'] as String);
+  const RefreshedTokens({
+    required this.accessToken,
+    required this.refreshToken,
+  });
+  factory RefreshedTokens.fromJson(Map<String, dynamic> j) => RefreshedTokens(
+    accessToken: j['accessToken'] as String,
+    refreshToken: j['refreshToken'] as String,
+  );
 }
 
 class StackItem {
@@ -217,25 +246,36 @@ class StackItem {
   final String name;
   final String version;
   final String? iconUrl;
-  const StackItem({required this.role, required this.name, required this.version, this.iconUrl});
+  const StackItem({
+    required this.role,
+    required this.name,
+    required this.version,
+    this.iconUrl,
+  });
   factory StackItem.fromJson(Map<String, dynamic> j) => StackItem(
-        role: j['role'] as String? ?? '',
-        name: j['name'] as String? ?? '',
-        version: j['version'] as String? ?? '',
-        iconUrl: j['iconUrl'] as String?,
-      );
+    role: j['role'] as String? ?? '',
+    name: j['name'] as String? ?? '',
+    version: j['version'] as String? ?? '',
+    iconUrl: j['iconUrl'] as String?,
+  );
 }
 
 class StackInfo {
   final String kind;
   final String summary;
   final List<StackItem> items;
-  const StackInfo({required this.kind, required this.summary, required this.items});
+  const StackInfo({
+    required this.kind,
+    required this.summary,
+    required this.items,
+  });
   factory StackInfo.fromJson(Map<String, dynamic> j) => StackInfo(
-        kind: j['kind'] as String? ?? '',
-        summary: j['summary'] as String? ?? '',
-        items: (j['items'] as List<dynamic>? ?? []).map((e) => StackItem.fromJson(e as Map<String, dynamic>)).toList(),
-      );
+    kind: j['kind'] as String? ?? '',
+    summary: j['summary'] as String? ?? '',
+    items: (j['items'] as List<dynamic>? ?? [])
+        .map((e) => StackItem.fromJson(e as Map<String, dynamic>))
+        .toList(),
+  );
 }
 
 class HealthData {
@@ -252,12 +292,12 @@ class HealthData {
     required this.stack,
   });
   factory HealthData.fromJson(Map<String, dynamic> j) => HealthData(
-        status: j['status'] as String? ?? 'ok',
-        service: j['service'] as String? ?? '',
-        version: j['version'] as String? ?? '',
-        uptimeSeconds: j['uptimeSeconds'] as int? ?? 0,
-        stack: StackInfo.fromJson(j['stack'] as Map<String, dynamic>),
-      );
+    status: j['status'] as String? ?? 'ok',
+    service: j['service'] as String? ?? '',
+    version: j['version'] as String? ?? '',
+    uptimeSeconds: j['uptimeSeconds'] as int? ?? 0,
+    stack: StackInfo.fromJson(j['stack'] as Map<String, dynamic>),
+  );
 }
 
 class CapsuleSuggestion {
@@ -275,7 +315,8 @@ class CapsuleSuggestion {
     required this.generatedBy,
     required this.cached,
   });
-  factory CapsuleSuggestion.fromJson(Map<String, dynamic> j) => CapsuleSuggestion(
+  factory CapsuleSuggestion.fromJson(Map<String, dynamic> j) =>
+      CapsuleSuggestion(
         title: j['title'] as String?,
         content: j['content'] as String? ?? '',
         openInDays: j['openInDays'] as int? ?? 0,
@@ -289,8 +330,13 @@ class CapsuleRecommendation {
   final String title;
   final String hint;
   final int openInDays;
-  const CapsuleRecommendation({required this.title, required this.hint, required this.openInDays});
-  factory CapsuleRecommendation.fromJson(Map<String, dynamic> j) => CapsuleRecommendation(
+  const CapsuleRecommendation({
+    required this.title,
+    required this.hint,
+    required this.openInDays,
+  });
+  factory CapsuleRecommendation.fromJson(Map<String, dynamic> j) =>
+      CapsuleRecommendation(
         title: j['title'] as String? ?? '',
         hint: j['hint'] as String? ?? '',
         openInDays: j['openInDays'] as int? ?? 0,
@@ -301,10 +347,17 @@ class CapsuleRecommendationList {
   final List<CapsuleRecommendation> items;
   final String generatedBy;
   final bool cached;
-  const CapsuleRecommendationList({required this.items, required this.generatedBy, required this.cached});
-  factory CapsuleRecommendationList.fromJson(Map<String, dynamic> j) => CapsuleRecommendationList(
+  const CapsuleRecommendationList({
+    required this.items,
+    required this.generatedBy,
+    required this.cached,
+  });
+  factory CapsuleRecommendationList.fromJson(Map<String, dynamic> j) =>
+      CapsuleRecommendationList(
         items: (j['items'] as List<dynamic>? ?? [])
-            .map((e) => CapsuleRecommendation.fromJson(e as Map<String, dynamic>))
+            .map(
+              (e) => CapsuleRecommendation.fromJson(e as Map<String, dynamic>),
+            )
             .toList(),
         generatedBy: j['generatedBy'] as String? ?? '',
         cached: j['cached'] as bool? ?? false,
@@ -315,11 +368,14 @@ class PaginatedCapsules {
   final List<CapsuleListItem> items;
   final Pagination pagination;
   const PaginatedCapsules({required this.items, required this.pagination});
-  factory PaginatedCapsules.fromJson(Map<String, dynamic> j) => PaginatedCapsules(
+  factory PaginatedCapsules.fromJson(Map<String, dynamic> j) =>
+      PaginatedCapsules(
         items: (j['items'] as List<dynamic>? ?? [])
             .map((e) => CapsuleListItem.fromJson(e as Map<String, dynamic>))
             .toList(),
-        pagination: Pagination.fromJson(j['pagination'] as Map<String, dynamic>),
+        pagination: Pagination.fromJson(
+          j['pagination'] as Map<String, dynamic>,
+        ),
       );
 }
 
@@ -327,12 +383,16 @@ class FavoriteResult {
   final String capsuleId;
   final int favoriteCount;
   final String favoritedAt;
-  const FavoriteResult({required this.capsuleId, required this.favoriteCount, required this.favoritedAt});
+  const FavoriteResult({
+    required this.capsuleId,
+    required this.favoriteCount,
+    required this.favoritedAt,
+  });
   factory FavoriteResult.fromJson(Map<String, dynamic> j) => FavoriteResult(
-        capsuleId: j['capsuleId'] as String? ?? '',
-        favoriteCount: j['favoriteCount'] as int? ?? 0,
-        favoritedAt: j['favoritedAt'] as String? ?? '',
-      );
+    capsuleId: j['capsuleId'] as String? ?? '',
+    favoriteCount: j['favoriteCount'] as int? ?? 0,
+    favoritedAt: j['favoritedAt'] as String? ?? '',
+  );
 }
 
 // ---------- 请求体 ----------
@@ -342,8 +402,18 @@ class CreateCapsuleRequest {
   final String content;
   final String openAt;
   final bool inPlaza;
-  const CreateCapsuleRequest({required this.title, required this.content, required this.openAt, this.inPlaza = true});
-  Map<String, dynamic> toJson() => {'title': title, 'content': content, 'openAt': openAt, 'inPlaza': inPlaza};
+  const CreateCapsuleRequest({
+    required this.title,
+    required this.content,
+    required this.openAt,
+    this.inPlaza = true,
+  });
+  Map<String, dynamic> toJson() => {
+    'title': title,
+    'content': content,
+    'openAt': openAt,
+    'inPlaza': inPlaza,
+  };
 }
 
 class RegisterRequest {
@@ -351,8 +421,18 @@ class RegisterRequest {
   final String password;
   final String nickname;
   final String avatarId;
-  const RegisterRequest({required this.email, required this.password, required this.nickname, required this.avatarId});
-  Map<String, dynamic> toJson() => {'email': email, 'password': password, 'nickname': nickname, 'avatarId': avatarId};
+  const RegisterRequest({
+    required this.email,
+    required this.password,
+    required this.nickname,
+    required this.avatarId,
+  });
+  Map<String, dynamic> toJson() => {
+    'email': email,
+    'password': password,
+    'nickname': nickname,
+    'avatarId': avatarId,
+  };
 }
 
 class LoginRequest {
@@ -367,14 +447,58 @@ class UpdateProfileRequest {
   final String? avatarId;
   const UpdateProfileRequest({this.nickname, this.avatarId});
   Map<String, dynamic> toJson() => {
-        if (nickname != null) 'nickname': nickname,
-        if (avatarId != null) 'avatarId': avatarId,
-      };
+    if (nickname != null) 'nickname': nickname,
+    if (avatarId != null) 'avatarId': avatarId,
+  };
 }
 
 class ChangePasswordRequest {
   final String currentPassword;
   final String newPassword;
-  const ChangePasswordRequest({required this.currentPassword, required this.newPassword});
-  Map<String, dynamic> toJson() => {'currentPassword': currentPassword, 'newPassword': newPassword};
+  const ChangePasswordRequest({
+    required this.currentPassword,
+    required this.newPassword,
+  });
+  Map<String, dynamic> toJson() => {
+    'currentPassword': currentPassword,
+    'newPassword': newPassword,
+  };
+}
+
+class PlazaStats {
+  const PlazaStats(this.counts, this.farthestOpenAt, this.nextOpenAt);
+  final Map<String, int> counts;
+  final String? farthestOpenAt;
+  final String? nextOpenAt;
+
+  factory PlazaStats.fromJson(Map<String, dynamic> json) => PlazaStats(
+    Map<String, int>.from(json['counts'] as Map),
+    json['farthestOpenAt'] as String?,
+    json['nextOpenAt'] as String?,
+  );
+}
+
+class MyStats {
+  const MyStats(
+    this.created,
+    this.opened,
+    this.unopened,
+    this.inPlaza,
+    this.favoritesReceived,
+    this.favoritesGiven,
+  );
+  final int created,
+      opened,
+      unopened,
+      inPlaza,
+      favoritesReceived,
+      favoritesGiven;
+  factory MyStats.fromJson(Map<String, dynamic> json) => MyStats(
+    json['created'] as int,
+    json['opened'] as int,
+    json['unopened'] as int,
+    json['inPlaza'] as int,
+    json['favoritesReceived'] as int,
+    json['favoritesGiven'] as int,
+  );
 }

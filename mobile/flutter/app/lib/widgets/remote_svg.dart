@@ -10,28 +10,37 @@ import '../stores/providers.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 
-/// 进程级字节缓存（url → bytes / 失败标记 null）。
-final _svgCache = <String, Uint8List?>{};
+/// 广场里同一头像经常重复，复用进行中的请求和成功结果。
+final _svgCache = <String, Future<Uint8List?>>{};
 
-Future<Uint8List?> _fetchSvg(String url) async {
-  if (_svgCache.containsKey(url)) return _svgCache[url];
-  try {
-    final res = await http.get(Uri.parse(url));
-    final bytes = res.statusCode == 200 ? res.bodyBytes : null;
-    _svgCache[url] = bytes;
-    return bytes;
-  } catch (_) {
-    _svgCache[url] = null;
-    return null;
-  }
-}
+Future<Uint8List?> _fetchSvg(String url) =>
+    _svgCache.putIfAbsent(url, () async {
+      try {
+        final response = await http
+            .get(Uri.parse(url))
+            .timeout(const Duration(seconds: 12));
+        if (response.statusCode == 200) return response.bodyBytes;
+      } catch (_) {
+        // 暂时无法读取时使用占位，下次进入可重试。
+      }
+      _svgCache.remove(url);
+      return null;
+    });
 
 class RemoteSvg extends StatefulWidget {
   final String url;
   final double width;
   final double height;
   final Widget Function(BuildContext)? fallback;
-  const RemoteSvg({super.key, required this.url, required this.width, required this.height, this.fallback});
+  final Color? tint;
+  const RemoteSvg({
+    super.key,
+    required this.url,
+    required this.width,
+    required this.height,
+    this.fallback,
+    this.tint,
+  });
 
   @override
   State<RemoteSvg> createState() => _RemoteSvgState();
@@ -59,10 +68,19 @@ class _RemoteSvgState extends State<RemoteSvg> {
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes != null) {
-          return SvgPicture.memory(bytes, width: widget.width, height: widget.height);
+          return SvgPicture.memory(
+            bytes,
+            width: widget.width,
+            height: widget.height,
+            colorFilter: widget.tint == null
+                ? null
+                : ColorFilter.mode(widget.tint!, BlendMode.srcIn),
+          );
         }
-        if (snap.connectionState == ConnectionState.done || bytes == null && snap.hasError) {
-          return widget.fallback?.call(context) ?? SizedBox(width: widget.width, height: widget.height);
+        if (snap.connectionState == ConnectionState.done ||
+            bytes == null && snap.hasError) {
+          return widget.fallback?.call(context) ??
+              SizedBox(width: widget.width, height: widget.height);
         }
         return SizedBox(width: widget.width, height: widget.height);
       },
@@ -75,37 +93,100 @@ class AvatarView extends ConsumerWidget {
   final String avatarId;
   final String nickname;
   final double size;
-  const AvatarView({super.key, required this.avatarId, required this.nickname, this.size = 36});
+  const AvatarView({
+    super.key,
+    required this.avatarId,
+    required this.nickname,
+    this.size = 36,
+  });
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final api = ref.read(apiClientProvider);
-    final url = api.avatarUrl(avatarId.isEmpty ? 'neo' : avatarId);
-    return ClipOval(
-      child: SizedBox(
-        width: size,
-        height: size,
-        child: RemoteSvg(
-          url: url,
-          width: size,
-          height: size,
-          fallback: (_) => _letter(context),
+    final c = context.colors;
+    final paper = context.paper;
+    final id = avatarId.isEmpty ? 'neo' : avatarId;
+    final identity = avatarColors[id] ?? c.brandPrimary;
+    final ink = paper
+        ? (Theme.of(context).brightness == Brightness.dark
+              ? c.textPrimary
+              : identity)
+        : Colors.white;
+    final initial = nickname.trim().isEmpty
+        ? '?'
+        : nickname.trim().characters.first.toUpperCase();
+    return SizedBox.square(
+      dimension: size,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          shape: paper ? BoxShape.rectangle : BoxShape.circle,
+          gradient: paper
+              ? null
+              : LinearGradient(
+                  colors: [identity.withValues(alpha: .70), identity],
+                ),
+        ),
+        child: CustomPaint(
+          painter: paper ? _Stamp(c.surface3, identity) : null,
+          child: Center(
+            child: RemoteSvg(
+              url: ref.read(apiClientProvider).avatarUrl(id),
+              tint: ink,
+              width: size * .58,
+              height: size * .58,
+              fallback: (_) => Text(
+                initial,
+                style: TextStyle(
+                  color: ink,
+                  fontSize: size * .36,
+                  fontWeight: AppFont.bold,
+                ),
+              ),
+            ),
+          ),
         ),
       ),
     );
   }
+}
 
-  Widget _letter(BuildContext context) {
-    final c = context.colors;
-    final initial = nickname.trim().isEmpty ? '?' : nickname.trim().characters.first.toUpperCase();
-    return Container(
-      width: size,
-      height: size,
-      alignment: Alignment.center,
-      color: c.brandPrimary,
-      child: Text(initial, style: TextStyle(color: Colors.white, fontSize: size * 0.45, fontWeight: AppFont.bold)),
+class _Stamp extends CustomPainter {
+  const _Stamp(this.paper, this.ink);
+  final Color paper, ink;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final bounds = Offset.zero & size;
+    final stamp = Path()
+      ..fillType = PathFillType.evenOdd
+      ..addRect(bounds);
+    for (var i = 0; i < 7; i++) {
+      final point = size.width * (i + .5) / 7;
+      for (final center in [
+        Offset(point, 0),
+        Offset(point, size.height),
+        Offset(0, point),
+        Offset(size.width, point),
+      ]) {
+        stamp.addOval(Rect.fromCircle(center: center, radius: size.width / 22));
+      }
+    }
+    canvas.save();
+    canvas.clipRect(bounds);
+    canvas.drawPath(stamp, Paint()..color = paper);
+    final face = bounds.deflate(size.width * .13);
+    canvas.drawRect(face, Paint()..color = ink.withValues(alpha: .16));
+    canvas.drawRect(
+      face,
+      Paint()
+        ..color = ink.withValues(alpha: .55)
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = .8,
     );
+    canvas.restore();
   }
+
+  @override
+  bool shouldRepaint(_Stamp old) => old.paper != paper || old.ink != ink;
 }
 
 /// 技术栈/小图标 SVG（缺失则不显示）。
@@ -114,6 +195,10 @@ class SvgIcon extends StatelessWidget {
   final double size;
   const SvgIcon({super.key, required this.url, this.size = 16});
   @override
-  Widget build(BuildContext context) =>
-      RemoteSvg(url: url, width: size, height: size, fallback: (_) => SizedBox(width: size, height: size));
+  Widget build(BuildContext context) => RemoteSvg(
+    url: url,
+    width: size,
+    height: size,
+    fallback: (_) => SizedBox(width: size, height: size),
+  );
 }

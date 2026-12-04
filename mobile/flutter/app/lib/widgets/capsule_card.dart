@@ -1,197 +1,349 @@
-// 胶囊卡片：渐变描边 + 状态辉光 + hover 上浮呼吸；未开启每秒倒计时。
-// = React CapsuleCard.tsx / SwiftUI CapsuleCard.swift。
-import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import '../models/models.dart';
+import '../stores/auth.dart';
 import '../theme/app_theme.dart';
+import '../theme/capsule_colors.dart';
 import '../theme/tokens.dart';
 import '../utils/format.dart';
+import 'capsule_artwork.dart';
 import 'favorite_button.dart';
+import 'mobile_shell.dart';
 import 'remote_svg.dart';
 
-class CapsuleCard extends StatefulWidget {
-  final CapsuleListItem capsule;
-  final bool showCreator;
-  final bool hideFavorite;
-  final Widget? rightSlot; // me-created 列表替换为撤回按钮
+final capsuleNowProvider = StreamProvider.autoDispose<DateTime>((ref) async* {
+  yield DateTime.now();
+  yield* Stream.periodic(const Duration(seconds: 1), (_) => DateTime.now());
+});
 
+class CapsuleCard extends ConsumerWidget {
   const CapsuleCard({
     super.key,
     required this.capsule,
     this.showCreator = true,
-    this.hideFavorite = false,
-    this.rightSlot,
+    this.right,
   });
+  final CapsuleListItem capsule;
+  final bool showCreator;
+  final Widget? right;
 
   @override
-  State<CapsuleCard> createState() => _CapsuleCardState();
-}
-
-class _CapsuleCardState extends State<CapsuleCard> with SingleTickerProviderStateMixin {
-  Timer? _ticker;
-  bool _hover = false;
-  late AnimationController _breath;
-
-  bool get _opened => widget.capsule.isOpened;
-
-  @override
-  void initState() {
-    super.initState();
-    _breath = AnimationController(vsync: this, duration: const Duration(milliseconds: 1600));
-    if (!_opened) {
-      _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
-        if (mounted) setState(() {});
-      });
-    }
-  }
-
-  @override
-  void dispose() {
-    _ticker?.cancel();
-    _breath.dispose();
-    super.dispose();
-  }
-
-  void _setHover(bool h) {
-    setState(() => _hover = h);
-    if (h) {
-      _breath.repeat(reverse: true);
-    } else {
-      _breath.stop();
-      _breath.animateTo(0, duration: const Duration(milliseconds: 250));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final cap = widget.capsule;
-    final gradient = _opened ? AppGradients.mintFlow : AppGradients.cyberFlow;
-    final glow = _opened ? c.capsuleOpenedGlow : c.capsuleSealedGlow;
-    final accent = _opened ? c.capsuleOpenedAccent : c.capsuleSealedAccent;
-    final cd = countdownToIso(cap.openAt);
-
-    return MouseRegion(
-      onEnter: (_) => _setHover(true),
-      onExit: (_) => _setHover(false),
-      child: AnimatedBuilder(
-        animation: _breath,
-        builder: (context, child) {
-          final scale = 1 + _breath.value * 0.015;
-          return Transform.translate(
-            offset: Offset(0, _hover ? -2 : 0),
-            child: Transform.scale(scale: scale, child: child),
-          );
-        },
-        // 用普通 Container：AnimatedContainer 会对自定义 GradientBoxBorder 做 BoxBorder.lerp 而抛错；
-        // hover 的上浮/呼吸由外层 Transform 动画驱动，描边与辉光随 setState 即时切换即可。
-        child: Container(
-          padding: const EdgeInsets.all(20),
-          decoration: BoxDecoration(
-            color: c.surface1,
-            borderRadius: BorderRadius.circular(AppSize.radiusLg),
-            border: GradientBoxBorder(gradient: gradient, width: 1.5),
-            boxShadow: [BoxShadow(color: glow.withValues(alpha: _hover ? 1 : 0.7), blurRadius: _hover ? 22 : 10)],
+    final paper = context.paper;
+    final cap = capsule;
+    final opened = cap.isOpened;
+    final tone = CapsuleColors(cap.code);
+    final radius = BorderRadius.circular(c.radiusLg);
+    final author = Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        if (showCreator)
+          AvatarView(
+            avatarId: cap.creator.avatarId,
+            nickname: cap.creator.nickname,
+            size: 23,
           ),
-          child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisSize: MainAxisSize.min, children: [
-            // head：徽章 + 码
-            Row(children: [
-              _badge(context, _opened ? '已开启' : '未开启', accent),
-              const Spacer(),
-              InkWell(
-                onTap: () => context.go('/c/${cap.code}'),
-                child: Text(cap.code,
-                    style: TextStyle(color: c.textLink, fontSize: AppSize.fsSm, fontWeight: AppFont.semibold)),
-              ),
-            ]),
-            const SizedBox(height: 12),
-            // 标题
-            InkWell(
-              onTap: () => context.go('/c/${cap.code}'),
-              child: Text(cap.title,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: c.textPrimary, fontSize: AppSize.fsLg, fontWeight: AppFont.semibold)),
-            ),
-            const SizedBox(height: 12),
-            if (!_opened)
-              Text(
-                '⏳ 还剩 ${cd.days} 天 · ${pad2(cd.hours)}:${pad2(cd.minutes)}:${pad2(cd.seconds)}',
-                style: TextStyle(color: accent, fontSize: AppSize.fsSm, fontWeight: AppFont.medium),
-              )
-            else if (cap.contentPreview != null && cap.contentPreview!.isNotEmpty)
-              Text(cap.contentPreview!,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(color: c.textSecondary, fontSize: AppSize.fsSm, height: 1.4)),
-            const SizedBox(height: 16),
-            // meta
-            Row(children: [
-              if (widget.showCreator)
-                Expanded(
-                  child: Row(children: [
-                    AvatarView(avatarId: cap.creator.avatarId, nickname: cap.creator.nickname, size: 22),
-                    const SizedBox(width: 6),
-                    Flexible(
-                      child: Text(cap.creator.nickname,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(color: c.textSecondary, fontSize: AppSize.fsSm)),
-                    ),
-                  ]),
-                )
-              else
-                Expanded(
-                  child: Text('创建于 ${fmtDate(cap.createdAt)}',
-                      style: TextStyle(color: c.textMuted, fontSize: AppSize.fsSm)),
+        Flexible(
+          child: Text(
+            showCreator
+                ? cap.creator.nickname
+                : '封存于 ${fmtDate(cap.createdAt)}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(color: c.textMuted, fontSize: 12),
+          ),
+        ),
+      ],
+    );
+    final art = CapsuleArtwork(
+      code: cap.code,
+      width: paper ? 110 : 132,
+      separation: opened ? 1 : 0,
+      letter: opened ? 1 : 0,
+      seal: opened ? 0 : 1,
+    );
+    final title = Text(
+      cap.title,
+      style: context.heading(20),
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
+    final meta = Column(
+      crossAxisAlignment: paper
+          ? CrossAxisAlignment.start
+          : CrossAxisAlignment.end,
+      spacing: 3,
+      children: [
+        Text(
+          cap.code,
+          style: TextStyle(
+            color: c.textMuted,
+            fontSize: 12,
+            fontFamilyFallback: AppFont.mono,
+          ),
+        ),
+        if (!cap.inPlaza)
+          Text('未公开', style: TextStyle(color: c.textMuted, fontSize: 12)),
+      ],
+    );
+    return Material(
+      color: c.surface1,
+      shape: RoundedRectangleBorder(
+        borderRadius: radius,
+        side: BorderSide(
+          color: paper
+              ? c.borderDefault
+              : tone.accent.withValues(alpha: opened ? .56 : .36),
+        ),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Ink(
+        decoration: BoxDecoration(
+          gradient: paper
+              ? null
+              : RadialGradient(
+                  center: Alignment.topLeft,
+                  radius: .8,
+                  colors: [
+                    tone.glow.withValues(alpha: .24),
+                    Colors.transparent,
+                  ],
                 ),
-              if (widget.rightSlot != null)
-                widget.rightSlot!
-              else if (!widget.hideFavorite)
-                FavoriteButton(
-                    capsuleId: cap.id, favoritedByMe: cap.favoritedByMe, favoriteCount: cap.favoriteCount),
-            ]),
-          ]),
+        ),
+        child: Column(
+          children: [
+            Semantics(
+              identifier: 'capsule-card',
+              button: true,
+              child: InkWell(
+                onTap: () => context.push(detailLocation(context, cap.code)),
+                child: Padding(
+                  padding: const EdgeInsets.all(14),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    spacing: 9,
+                    children: [
+                      if (paper)
+                        Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                spacing: 6,
+                                children: [
+                                  CapsuleBadge(opened: opened),
+                                  title,
+                                  meta,
+                                ],
+                              ),
+                            ),
+                            art,
+                          ],
+                        )
+                      else ...[
+                        Row(
+                          children: [
+                            art,
+                            const Spacer(),
+                            Column(
+                              crossAxisAlignment: CrossAxisAlignment.end,
+                              spacing: 5,
+                              children: [
+                                CapsuleBadge(opened: opened),
+                                meta,
+                              ],
+                            ),
+                          ],
+                        ),
+                        title,
+                        author,
+                      ],
+                      if (opened) ...[
+                        if (cap.contentPreview?.trim().isNotEmpty ?? false)
+                          Text(
+                            cap.contentPreview!,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: c.textSecondary),
+                          ),
+                        if (paper)
+                          Text(
+                            '启于 ${fmtDate(cap.openAt)}',
+                            style: TextStyle(
+                              color: c.capsuleOpenedAccent,
+                              fontSize: 12,
+                            ),
+                          ),
+                      ] else
+                        _Waiting(
+                          capsule: cap,
+                          ink: paper ? c.capsuleSealedAccent : tone.accent,
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            Divider(
+              height: 1,
+              indent: 14,
+              endIndent: 14,
+              color: c.borderSubtle,
+            ),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: paper
+                        ? author
+                        : Text(
+                            fmtDateTime(cap.openAt),
+                            style: TextStyle(color: c.textMuted, fontSize: 12),
+                          ),
+                  ),
+                  right ??
+                      FavoriteButton(
+                        key: ValueKey((
+                          ref.watch(authProvider.select((s) => s.revision)),
+                          cap.id,
+                        )),
+                        capsuleId: cap.id,
+                        favoritedByMe: cap.favoritedByMe,
+                        favoriteCount: cap.favoriteCount,
+                      ),
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     );
   }
-
-  Widget _badge(BuildContext context, String text, Color color) => Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-        decoration: BoxDecoration(color: color.withValues(alpha: 0.12), borderRadius: BorderRadius.circular(999)),
-        child: Text(text, style: TextStyle(color: color, fontSize: AppSize.fsXs, fontWeight: AppFont.semibold)),
-      );
 }
 
-/// 渐变描边（Flutter 无内建 gradient border，自绘）。
-class GradientBoxBorder extends BoxBorder {
-  final Gradient gradient;
-  final double width;
-  const GradientBoxBorder({required this.gradient, this.width = 1});
-
+class _Waiting extends ConsumerWidget {
+  const _Waiting({required this.capsule, required this.ink});
+  final CapsuleListItem capsule;
+  final Color ink;
   @override
-  BorderSide get bottom => BorderSide.none;
-  @override
-  BorderSide get top => BorderSide.none;
-  @override
-  EdgeInsetsGeometry get dimensions => EdgeInsets.all(width);
-  @override
-  bool get isUniform => true;
-
-  @override
-  void paint(Canvas canvas, Rect rect,
-      {TextDirection? textDirection, BoxShape shape = BoxShape.rectangle, BorderRadius? borderRadius}) {
-    final paint = Paint()
-      ..strokeWidth = width
-      ..style = PaintingStyle.stroke
-      ..shader = gradient.createShader(rect);
-    final rrect = (borderRadius ?? BorderRadius.zero).toRRect(rect).deflate(width / 2);
-    canvas.drawRRect(rrect, paint);
+  Widget build(BuildContext context, WidgetRef ref) {
+    final c = context.colors;
+    final now = ref.watch(capsuleNowProvider).value ?? DateTime.now();
+    final cd = countdownToIso(capsule.openAt, now);
+    final time =
+        '${cd.days > 0 ? '${cd.days} 天  ' : ''}${pad2(cd.hours)}:${pad2(cd.minutes)}:${pad2(cd.seconds)}';
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 6,
+      children: [
+        if (context.paper) ...[
+          SizedBox(
+            width: 115,
+            height: 3,
+            child: ColoredBox(color: c.borderSubtle),
+          ),
+          SizedBox(
+            width: 92,
+            height: 3,
+            child: ColoredBox(color: c.borderSubtle),
+          ),
+        ],
+        AnimatedSwitcher(
+          duration: context.reduceMotion
+              ? Duration.zero
+              : const Duration(milliseconds: 170),
+          child: Text(
+            context.paper ? '距启封  $time' : '$time  后开启',
+            key: ValueKey(time),
+            style: TextStyle(
+              color: c.capsuleSealedAccent,
+              fontSize: 13,
+              fontFamilyFallback: AppFont.mono,
+            ),
+          ),
+        ),
+        WaitingTrack(
+          start: capsule.createdAt,
+          end: capsule.openAt,
+          now: now,
+          ink: ink,
+        ),
+        if (context.paper)
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                fmtDate(capsule.createdAt),
+                style: TextStyle(color: c.textMuted, fontSize: 11),
+              ),
+              Text(
+                fmtDate(capsule.openAt),
+                style: TextStyle(color: c.textMuted, fontSize: 11),
+              ),
+            ],
+          ),
+      ],
+    );
   }
+}
 
+class CapsuleBadge extends StatelessWidget {
+  const CapsuleBadge({super.key, required this.opened, this.detail = false});
+  final bool opened, detail;
   @override
-  ShapeBorder scale(double t) => GradientBoxBorder(gradient: gradient, width: width * t);
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final ink = opened ? c.capsuleOpenedAccent : c.capsuleSealedAccent;
+    final label = opened
+        ? '已开启'
+        : context.paper || detail
+        ? '未开启'
+        : '封存中';
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      spacing: 6,
+      children: [
+        if (context.paper)
+          Container(
+            alignment: Alignment.center,
+            width: 24,
+            height: 24,
+            decoration: BoxDecoration(
+              color: opened ? null : ink,
+              border: Border.all(color: ink),
+              borderRadius: BorderRadius.circular(c.radiusSm),
+            ),
+            child: Text(
+              opened ? '启' : '封',
+              style: context
+                  .heading(13)
+                  .copyWith(color: opened ? ink : c.signalOn),
+            ),
+          ),
+        Container(
+          padding: context.paper
+              ? EdgeInsets.zero
+              : const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+          decoration: context.paper
+              ? null
+              : BoxDecoration(
+                  color: ink.withValues(alpha: .13),
+                  borderRadius: BorderRadius.circular(40),
+                ),
+          child: Text(
+            label,
+            style: TextStyle(
+              color: ink,
+              fontSize: 12,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+  }
 }

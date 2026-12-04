@@ -1,15 +1,13 @@
-// 广场首页：hero（三色渐变标题 + 紫光背景 + 双 hero CTA）+ 工具栏 + 网格 + 分页。
-// = React PlazaPage.tsx / SwiftUI PlazaView。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:go_router/go_router.dart';
-
-import '../stores/auth.dart';
+import '../stores/capsule.dart';
 import '../stores/plaza.dart';
 import '../theme/app_theme.dart';
 import '../theme/components.dart';
-import '../theme/tokens.dart';
-import '../widgets/capsule_grid.dart';
+import '../utils/format.dart';
+import '../widgets/capsule_artwork.dart';
+import '../widgets/capsule_card.dart';
+import '../widgets/capsule_code_input.dart';
 import '../widgets/main_layout.dart';
 import '../widgets/mobile_shell.dart';
 import '../widgets/pagination.dart';
@@ -22,158 +20,214 @@ class PlazaPage extends ConsumerStatefulWidget {
 }
 
 class _PlazaPageState extends ConsumerState<PlazaPage> {
+  bool _active = false;
+  late final _notifier = ref.read(plazaProvider.notifier);
+
   @override
-  void initState() {
-    super.initState();
-    // 等鉴权 hydrate 后再拉，保证 favoritedByMe 投影正确
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final active =
+        TickerMode.valuesOf(context).enabled &&
+        (ModalRoute.isCurrentOf(context) ?? true);
+    if (_active == active) return;
+    _active = active;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (ref.read(authProvider).hydrated) ref.read(plazaProvider.notifier).fetch();
+      if (mounted && _active == active) {
+        if (active) {
+          _notifier.activate();
+        } else {
+          _notifier.deactivate();
+        }
+      }
     });
   }
 
   @override
-  Widget build(BuildContext context) {
-    final st = ref.watch(plazaProvider);
-    final user = ref.watch(authProvider).user;
-
-    return Column(children: [
-      _hero(context, user != null),
-      Container2(
-        child: Column(children: [
-          const PlazaToolbar(),
-          CapsuleGrid(
-            items: st.items,
-            loading: st.loading,
-            emptyHint: _emptyHint(context, user != null),
-          ),
-          Pagination(
-            page: st.page,
-            totalPages: st.pagination?.totalPages ?? 0,
-            onChange: ref.read(plazaProvider.notifier).setPage,
-            extra: st.pagination != null ? '共 ${st.pagination!.total} 条' : null,
-          ),
-        ]),
-      ),
-    ]);
+  void dispose() {
+    _notifier.deactivate();
+    super.dispose();
   }
 
-  Widget _hero(BuildContext context, bool authed) {
+  @override
+  Widget build(BuildContext context) {
+    ref.listen(capsuleRevisionProvider, (_, _) {
+      if (_active) _notifier.fetch();
+    });
+    final view = ref.watch(plazaProvider);
     final c = context.colors;
-    final narrow = MediaQuery.sizeOf(context).width < kWideBreakpoint;
-    final titleFs = narrow ? AppSize.fs3xl : AppSize.fs5xl;
-    return Container(
-      decoration: BoxDecoration(gradient: c.gradientBrandSubtle),
-      child: Stack(alignment: Alignment.center, children: [
-        // 居中模糊紫光（用 plaza glow 紫）；窄屏收小防溢出
-        Positioned.fill(
-          child: Center(
-            child: Container(
-              width: narrow ? 300 : 520,
-              height: narrow ? 150 : 220,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                boxShadow: [BoxShadow(color: c.plazaGlow, blurRadius: narrow ? 80 : 120, spreadRadius: narrow ? 16 : 30)],
+    final paper = context.paper;
+    final data = view.result;
+    final stats = view.stats;
+    return MobileList(
+      children: [
+        MobileCard(
+          decoration: cardDecoration(context).copyWith(
+            gradient: paper
+                ? null
+                : LinearGradient(
+                    colors: [
+                      c.surface1,
+                      Color.alphaBlend(
+                        c.accentPrimary.withValues(alpha: .15),
+                        c.surface1,
+                      ),
+                      c.surface1,
+                    ],
+                  ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            spacing: 11,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: paper
+                          ? CrossAxisAlignment.start
+                          : CrossAxisAlignment.center,
+                      spacing: 6,
+                      children: [
+                        Text.rich(
+                          TextSpan(
+                            text: '把此刻，寄给',
+                            children: [
+                              TextSpan(
+                                text: '未来',
+                                style: TextStyle(color: c.signalPrimary),
+                              ),
+                            ],
+                          ),
+                          style: context.heading(27),
+                          textAlign: paper ? TextAlign.start : TextAlign.center,
+                        ),
+                        Text(
+                          paper ? '写一封信，交给未来的某一天。' : '选一个未来的时刻，把此刻封进胶囊。',
+                          textAlign: paper ? TextAlign.start : TextAlign.center,
+                          style: TextStyle(
+                            color: c.textSecondary,
+                            fontSize: 13,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (paper)
+                    Transform.rotate(
+                      angle: -.12,
+                      child: const CapsuleArtwork(width: 100),
+                    ),
+                ],
               ),
-            ),
+              HtButton(
+                key: const ValueKey('home-create'),
+                label: '写一枚胶囊',
+                fullWidth: true,
+                onPressed: () => guardedTab(context, ref, '/create'),
+              ),
+              const Text(
+                '手里有胶囊码？',
+                style: TextStyle(fontWeight: FontWeight.w600),
+              ),
+              const CapsuleCodeInput(),
+            ],
           ),
         ),
-        Padding(
-          padding: EdgeInsets.symmetric(vertical: narrow ? 32 : 56, horizontal: 24),
-          child: Column(children: [
-            // 标题：纯色 + 渐变高亮（同一行）
-            Wrap(
-              alignment: WrapAlignment.center,
-              crossAxisAlignment: WrapCrossAlignment.center,
+        Semantics(
+          identifier: 'plaza-stats',
+          child: MobileCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              spacing: 9,
               children: [
-                Text('封存此刻 ',
-                    style: TextStyle(
-                        fontSize: titleFs,
-                        fontWeight: AppFont.bold,
-                        color: c.textPrimary,
-                        fontFamilyFallback: AppFont.display)),
-                ShaderMask(
-                  shaderCallback: (b) => c.gradientBrandHero.createShader(b),
-                  child: Text('开启未来',
-                      style: TextStyle(
-                          fontSize: titleFs,
-                          fontWeight: AppFont.bold,
-                          color: Colors.white,
-                          fontFamilyFallback: AppFont.display)),
+                Text('广场概览', style: context.heading(20)),
+                Row(
+                  children: [
+                    for (final (k, label) in const [
+                      ('all', '全部'),
+                      ('unopened', '封存中'),
+                      ('opened', '已开启'),
+                    ])
+                      Expanded(
+                        child: Semantics(
+                          identifier: 'stat-$k',
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                stats?.counts[k]?.toString() ?? '—',
+                                style: TextStyle(
+                                  color: c.signalPrimary,
+                                  fontSize: 23,
+                                ),
+                              ),
+                              Text(
+                                label,
+                                style: TextStyle(
+                                  color: c.textMuted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+                Text(
+                  '最远开启 ${stats?.farthestOpenAt == null ? '—' : fmtDate(stats!.farthestOpenAt!)}',
+                  style: TextStyle(color: c.textSecondary, fontSize: 13),
+                ),
+                Text(
+                  '最近开启 ${stats?.nextOpenAt == null ? '—' : fmtDate(stats!.nextOpenAt!)}',
+                  style: TextStyle(color: c.textSecondary, fontSize: 13),
                 ),
               ],
             ),
-            const SizedBox(height: 16),
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 640),
-              child: Text(
-                '写下此刻最真实的想法，设定一个解封时刻——明年生日、十年后的清晨，或任何值得等待的瞬间。时间到了，它才会被打开。',
-                textAlign: TextAlign.center,
-                style: TextStyle(color: c.textSecondary, fontSize: AppSize.fsBase, height: 1.6),
-              ),
-            ),
-            const SizedBox(height: 24),
-            // 窄屏：等宽单行 + 短文案（= mobile/ios，防折行）；宽屏保持桌面样式。
-            if (narrow)
-              Row(children: [
-                Expanded(
-                  child: HtButton(
-                    label: '创建胶囊',
-                    icon: Icons.auto_awesome,
-                    variant: HtVariant.heroPrimary,
-                    fullWidth: true,
-                    onPressed: () => context.go(authed ? '/create' : '/register'),
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: HtButton(
-                    label: '用码开启',
-                    icon: Icons.lock_open,
-                    variant: HtVariant.heroSuccess,
-                    fullWidth: true,
-                    onPressed: () => context.go('/open'),
-                  ),
-                ),
-              ])
-            else
-              Wrap(spacing: 12, runSpacing: 12, alignment: WrapAlignment.center, children: [
-                HtButton(
-                  label: '创建我的胶囊',
-                  icon: Icons.auto_awesome,
-                  variant: HtVariant.heroPrimary,
-                  onPressed: () => context.go(authed ? '/create' : '/register'),
-                ),
-                HtButton(
-                  label: '用胶囊码开启',
-                  icon: Icons.lock_open,
-                  variant: HtVariant.heroSuccess,
-                  onPressed: () => context.go('/open'),
-                ),
-              ]),
-          ]),
+          ),
         ),
-      ]),
-    );
-  }
-
-  Widget _emptyHint(BuildContext context, bool authed) {
-    final c = context.colors;
-    return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 64),
-      child: Center(
-        child: Column(children: [
-          const Text('🌌', style: TextStyle(fontSize: 40)),
-          const SizedBox(height: 12),
-          Text('广场暂无胶囊 —— 来当第一个写信给未来的人？',
-              style: TextStyle(color: c.textSecondary, fontSize: AppSize.fsBase)),
-          const SizedBox(height: 12),
+        if (view.featured != null) ...[
+          Text('最受期待的一枚', style: context.heading(20)),
+          CapsuleCard(capsule: view.featured!),
+        ],
+        const PlazaToolbar(),
+        if (view.error != null) ...[
+          HtAlert(
+            key: const ValueKey('list-error'),
+            text: view.error!,
+            variant: AlertVariant.danger,
+          ),
           HtButton(
-              label: authed ? '创建胶囊' : '注册并创建',
-              variant: HtVariant.primary,
-              size: HtSize.sm,
-              onPressed: () => context.go(authed ? '/create' : '/register')),
-        ]),
-      ),
+            key: const ValueKey('list-retry'),
+            label: '重试',
+            variant: HtVariant.ghost,
+            onPressed: _notifier.fetch,
+          ),
+        ] else if (view.loading)
+          const Center(
+            child: Padding(
+              padding: EdgeInsets.all(25),
+              child: CircularProgressIndicator(),
+            ),
+          )
+        else if (data == null || data.items.isEmpty) ...[
+          const Text('没有找到符合条件的胶囊', key: ValueKey('list-empty')),
+          HtButton(
+            label: '写一枚胶囊',
+            variant: HtVariant.ghost,
+            onPressed: () => guardedTab(context, ref, '/create'),
+          ),
+        ] else ...[
+          for (final cap in data.items)
+            CapsuleCard(key: ValueKey(cap.id), capsule: cap),
+          Pagination(
+            page: view.page,
+            totalPages: data.pagination.totalPages,
+            onChange: _notifier.setPage,
+          ),
+        ],
+      ],
     );
   }
 }

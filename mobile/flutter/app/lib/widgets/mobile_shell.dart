@@ -1,127 +1,398 @@
-// 移动窄屏外壳：精简顶部 bar（品牌 + 主题切换 + 关于）+ 底部 Tab Bar（广场/开启/创建/我的）。
-// 「一码多端」的移动投影：桌面宽屏走 MainLayout/MeLayout 现状（顶部 nav + Footer），
-// 窄屏（手机）复用同一批页面，只换外壳 —— 底部 NavigationBar 替代顶部导航（= mobile.html / mobile/ios 的移动 IA）。
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-import 'package:flutter_svg/flutter_svg.dart';
 import 'package:go_router/go_router.dart';
-
+import '../stores/auth.dart';
 import '../stores/theme.dart';
 import '../theme/app_theme.dart';
-import '../theme/tokens.dart';
+import '../theme/components.dart';
 
-/// 宽窄断点：>= 此宽度走桌面外壳，否则移动外壳。
-/// 740 使手机竖屏（≤430）走移动、常规桌面窗口与 iPad 竖屏走桌面。
-const double kWideBreakpoint = 740;
+Future<bool> confirmAction(
+  BuildContext context,
+  String title,
+  String message,
+  String action,
+) async =>
+    await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        key: const ValueKey('confirm-dialog'),
+        title: Text(title),
+        content: Text(message),
+        actions: [
+          TextButton(
+            key: const ValueKey('confirm-cancel'),
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          TextButton(
+            key: const ValueKey('confirm-ok'),
+            onPressed: () => Navigator.pop(context, true),
+            child: Text(action),
+          ),
+        ],
+      ),
+    ) ??
+    false;
+
+String loginLocation(String target) =>
+    Uri(path: '/login', queryParameters: {'redirect': target}).toString();
+
+String authReturn(String? requested, String fallback) {
+  if (requested != null &&
+      (requested == '/' ||
+          RegExp(
+            r'^/(?:create|open|me(?:/(?:created|favorites|profile))?)$',
+          ).hasMatch(requested) ||
+          RegExp(
+            r'^/(?:open/|create/|me/)?c/[A-Z0-9]{8}$',
+          ).hasMatch(requested))) {
+    return requested;
+  }
+  return fallback;
+}
+
+String detailLocation(BuildContext context, String code) {
+  final path = GoRouterState.of(context).uri.path;
+  final tab =
+      [
+        '/open',
+        '/create',
+        '/me',
+      ].where((b) => path == b || path.startsWith('$b/')).firstOrNull ??
+      '';
+  return '$tab/c/$code';
+}
+
+Future<void> guardedTab(
+  BuildContext context,
+  WidgetRef ref,
+  String target, {
+  VoidCallback? onAllowed,
+}) async {
+  if ((target == '/create' || target == '/me') &&
+      !ref.read(authProvider).isAuthenticated) {
+    final accepted = await confirmAction(
+      context,
+      '请先登录',
+      target == '/create' ? '登录后就可以创建胶囊。' : '登录后查看你的胶囊与收藏。',
+      '去登录',
+    );
+    if (accepted && context.mounted) context.push(loginLocation(target));
+    return;
+  }
+  if (onAllowed != null) {
+    onAllowed();
+  } else {
+    context.go(target);
+  }
+}
+
+class SkinSegments extends StatelessWidget {
+  const SkinSegments({
+    super.key,
+    required this.choices,
+    required this.selected,
+    required this.onSelect,
+    required this.tag,
+    this.compact = false,
+  });
+  final List<(String, String)> choices;
+  final String selected, tag;
+  final ValueChanged<String> onSelect;
+  final bool compact;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = context.colors;
+    final paper = context.paper;
+    final radius = BorderRadius.circular(paper ? c.radiusSm : 40);
+    final index = choices.indexWhere((option) => option.$1 == selected);
+    return Container(
+      padding: const EdgeInsets.all(3),
+      decoration: BoxDecoration(
+        color: c.surface3,
+        border: Border.all(color: c.borderSubtle),
+        borderRadius: radius,
+      ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final width = constraints.maxWidth / choices.length;
+          return Stack(
+            children: [
+              if (!paper && index != -1)
+                AnimatedPositioned(
+                  duration: context.reduceMotion
+                      ? Duration.zero
+                      : const Duration(milliseconds: 220),
+                  curve: Curves.easeOutCubic,
+                  left: width * index,
+                  top: 0,
+                  bottom: 0,
+                  width: width,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      gradient: c.gradientBrandHero,
+                      borderRadius: radius,
+                    ),
+                  ),
+                ),
+              Row(
+                children: [
+                  for (final item in choices)
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        selected: item.$1 == selected,
+                        identifier: '$tag-${item.$1}',
+                        child: InkWell(
+                          key: ValueKey('$tag-${item.$1}'),
+                          borderRadius: radius,
+                          onTap: () => onSelect(item.$1),
+                          child: Ink(
+                            decoration: BoxDecoration(
+                              color: paper && item.$1 == selected
+                                  ? c.signalSubtle
+                                  : null,
+                              borderRadius: radius,
+                            ),
+                            height: compact ? 32 : 40,
+                            child: Center(
+                              child: Text(
+                                item.$2,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: item.$1 != selected
+                                      ? c.textSecondary
+                                      : paper
+                                      ? c.signalPrimary
+                                      : c.signalOn,
+                                  fontWeight: FontWeight.w600,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+}
+
+class AppearanceControls extends ConsumerWidget {
+  const AppearanceControls({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final appearance = ref.watch(themeProvider);
+    final notifier = ref.read(themeProvider.notifier);
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox(
+          width: 116,
+          child: SkinSegments(
+            choices: const [('paper', '时笺'), ('amber', '琥珀')],
+            selected: appearance.skin.name,
+            onSelect: (s) => notifier.select(AppSkin.values.byName(s)),
+            tag: 'skin-option',
+            compact: true,
+          ),
+        ),
+        IconButton(
+          key: const ValueKey('theme-toggle'),
+          tooltip: '切换明暗',
+          icon: Icon(
+            appearance.dark
+                ? Icons.light_mode_outlined
+                : Icons.dark_mode_outlined,
+            size: 20,
+          ),
+          onPressed: notifier.toggle,
+        ),
+      ],
+    );
+  }
+}
 
 class MobileShell extends ConsumerWidget {
+  const MobileShell({
+    super.key,
+    required this.child,
+    required this.location,
+    this.navigation,
+  });
   final Widget child;
+  final String location;
+  final StatefulNavigationShell? navigation;
 
-  /// 内容区之上的固定子头（如「我的」的分段切换）；随内容一起在底部 Tab Bar 之上。
-  final Widget? subHeader;
-  const MobileShell({super.key, required this.child, this.subHeader});
-
-  // (路由, 图标, 标签)。「创建 / 我的」为受保护路由，未登录点击由 go_router redirect 自动跳登录（同桌面）。
-  static const _tabs = <(String, IconData, String)>[
-    ('/', Icons.grid_view_rounded, '广场'),
-    ('/open', Icons.lock_open_rounded, '开启'),
-    ('/create', Icons.add_circle_outline_rounded, '创建'),
-    ('/me/created', Icons.person_outline_rounded, '我的'),
+  static const tabs = [
+    ('/', Icons.grid_view_outlined, '广场', 'plaza'),
+    ('/open', Icons.lock_open_outlined, '开启', 'open'),
+    ('/create', Icons.add_circle_outline, '创建', 'create'),
+    ('/me', Icons.person_outline, '我的', 'me'),
   ];
-
-  bool _showNav(String loc) =>
-      loc == '/' || loc == '/open' || loc == '/create' || loc.startsWith('/me');
-
-  int _currentIndex(String loc) {
-    if (loc == '/open') return 1;
-    if (loc == '/create') return 2;
-    if (loc.startsWith('/me')) return 3;
-    return 0;
-  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final c = context.colors;
-    final loc = GoRouterState.of(context).matchedLocation;
+    final title = location.contains('/c/')
+        ? '胶囊详情'
+        : switch (location) {
+            '/' => '胶囊广场',
+            '/open' => '开启胶囊',
+            '/create' => '写一枚胶囊',
+            '/me' => '我的',
+            '/me/created' => '我创建的',
+            '/me/favorites' => '我收藏的',
+            '/me/profile' => '账号设置',
+            '/about' => '关于',
+            '/login' => '欢迎回来',
+            '/register' => '注册新身份',
+            _ => 'HelloTime Pro',
+          };
+    final canBack =
+        location.contains('/c/') ||
+        [
+          '/about',
+          '/login',
+          '/register',
+          '/me/created',
+          '/me/favorites',
+          '/me/profile',
+        ].contains(location);
     return Scaffold(
-      backgroundColor: c.surface0,
-      appBar: _appBar(context, ref, c),
-      body: SafeArea(
-        top: false,
-        child: Column(children: [
-          ?subHeader,
-          Expanded(child: SingleChildScrollView(child: child)),
-        ]),
-      ),
-      bottomNavigationBar: _showNav(loc) ? _bottomNav(context, c, loc) : null,
-    );
-  }
-
-  PreferredSizeWidget _appBar(BuildContext context, WidgetRef ref, SemanticColors c) {
-    final dark = ref.watch(themeProvider) == AppThemeMode.dark;
-    return AppBar(
-      backgroundColor: c.surface0,
-      surfaceTintColor: Colors.transparent,
-      elevation: 0,
-      titleSpacing: 16,
-      title: InkWell(
-        onTap: () => context.go('/'),
-        borderRadius: BorderRadius.circular(8),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          SvgPicture.asset('assets/logo.svg', width: 26, height: 26),
-          const SizedBox(width: 8),
-          Text('HelloTime',
-              style: TextStyle(
-                  fontSize: AppSize.fsLg,
-                  fontWeight: AppFont.bold,
-                  color: c.textPrimary,
-                  fontFamilyFallback: AppFont.display)),
-          const SizedBox(width: 4),
-          Container(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-            decoration:
-                BoxDecoration(color: c.brandSubtle.withValues(alpha: 0.5), borderRadius: BorderRadius.circular(999)),
-            child: ShaderMask(
-              shaderCallback: (b) => AppGradients.cyberFlow.createShader(b),
-              child: Text('PRO',
-                  style: TextStyle(fontSize: AppSize.fsXs, fontWeight: AppFont.bold, color: Colors.white)),
+      appBar: AppBar(
+        backgroundColor: c.surface0,
+        surfaceTintColor: Colors.transparent,
+        toolbarHeight: 54,
+        titleSpacing: 2,
+        automaticallyImplyLeading: false,
+        leading: location == '/'
+            ? IconButton(
+                tooltip: '关于',
+                onPressed: () => context.push('/about'),
+                icon: const Icon(Icons.info_outline),
+              )
+            : canBack
+            ? BackButton(
+                onPressed: () =>
+                    context.canPop() ? context.pop() : context.go('/'),
+              )
+            : const SizedBox(width: 16),
+        leadingWidth: location == '/' || canBack ? 47 : 16,
+        title: Text(
+          title,
+          style: context.heading(17),
+          overflow: TextOverflow.ellipsis,
+        ),
+        actions: [
+          if (MediaQuery.viewInsetsOf(context).bottom > 0)
+            IconButton(
+              tooltip: '收起键盘',
+              onPressed: () => FocusManager.instance.primaryFocus?.unfocus(),
+              icon: const Icon(Icons.keyboard_hide_outlined, size: 20),
             ),
-          ),
-        ]),
+          const AppearanceControls(),
+        ],
       ),
-      actions: [
-        IconButton(
-          tooltip: dark ? '切换到浅色' : '切换到深色',
-          icon: Icon(dark ? Icons.dark_mode : Icons.light_mode, color: c.textSecondary, size: 20),
-          onPressed: () => ref.read(themeProvider.notifier).toggle(),
-        ),
-        IconButton(
-          tooltip: '关于',
-          icon: Icon(Icons.info_outline, color: c.textSecondary, size: 20),
-          onPressed: () => context.go('/about'),
-        ),
-        const SizedBox(width: 4),
-      ],
+      body: SafeArea(top: false, bottom: navigation == null, child: child),
+      bottomNavigationBar:
+          navigation == null || MediaQuery.viewInsetsOf(context).bottom > 0
+          ? null
+          : SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 6, 16, 7),
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(
+                    context.paper ? c.radiusSm : 44,
+                  ),
+                  child: DecoratedBox(
+                    position: DecorationPosition.foreground,
+                    decoration: BoxDecoration(
+                      border: Border.all(color: c.borderSubtle),
+                      borderRadius: BorderRadius.circular(
+                        context.paper ? c.radiusSm : 44,
+                      ),
+                    ),
+                    child: NavigationBar(
+                      height: 61,
+                      backgroundColor: c.surface1,
+                      surfaceTintColor: Colors.transparent,
+                      indicatorColor: c.signalSubtle,
+                      selectedIndex: navigation!.currentIndex,
+                      animationDuration: context.reduceMotion
+                          ? Duration.zero
+                          : const Duration(milliseconds: 220),
+                      onDestinationSelected: (i) => guardedTab(
+                        context,
+                        ref,
+                        tabs[i].$1,
+                        onAllowed: () => navigation!.goBranch(
+                          i,
+                          initialLocation: navigation!.currentIndex == i,
+                        ),
+                      ),
+                      destinations: [
+                        for (final tab in tabs)
+                          Semantics(
+                            identifier: 'tab-${tab.$4}',
+                            child: NavigationDestination(
+                              icon: Icon(
+                                tab.$2,
+                                size: 21,
+                                color: c.textSecondary,
+                              ),
+                              selectedIcon: Icon(
+                                tab.$2,
+                                size: 21,
+                                color: c.signalPrimary,
+                              ),
+                              label: tab.$3,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
     );
   }
+}
 
-  Widget _bottomNav(BuildContext context, SemanticColors c, String loc) {
-    return NavigationBar(
-      backgroundColor: c.surface1,
-      indicatorColor: c.signalSubtle,
-      surfaceTintColor: Colors.transparent,
-      height: 64,
-      labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-      selectedIndex: _currentIndex(loc),
-      onDestinationSelected: (i) => context.go(_tabs[i].$1),
-      destinations: [
-        for (final t in _tabs)
-          NavigationDestination(
-            icon: Icon(t.$2, color: c.textMuted),
-            selectedIcon: Icon(t.$2, color: c.signalPrimary),
-            label: t.$3,
-          ),
-      ],
-    );
-  }
+class ScrollPage extends StatelessWidget {
+  const ScrollPage({super.key, required this.child});
+  final Widget child;
+  @override
+  Widget build(BuildContext context) => SingleChildScrollView(
+    keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+    child: child,
+  );
+}
+
+class MobileCard extends StatelessWidget {
+  const MobileCard({
+    super.key,
+    required this.child,
+    this.padding = const EdgeInsets.all(16),
+    this.decoration,
+  });
+  final Widget child;
+  final EdgeInsets padding;
+  final BoxDecoration? decoration;
+  @override
+  Widget build(BuildContext context) => Container(
+    width: double.infinity,
+    padding: padding,
+    decoration: decoration ?? cardDecoration(context),
+    child: child,
+  );
 }

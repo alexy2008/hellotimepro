@@ -26,23 +26,33 @@ class Pagination extends StatelessWidget {
     final c = context.colors;
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 32),
-      child: Row(mainAxisAlignment: MainAxisAlignment.center, children: [
-        HtButton(
+      child: Row(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          HtButton(
             label: '上一页',
             variant: HtVariant.ghost,
             size: HtSize.sm,
-            onPressed: page <= 1 ? null : () => onChange(page - 1)),
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          child: Text('第 $page / $totalPages 页${extra != null ? ' · $extra' : ''}',
-              style: TextStyle(color: c.textMuted, fontSize: AppSize.fsSm)),
-        ),
-        HtButton(
-            label: '下一页',
-            variant: HtVariant.ghost,
-            size: HtSize.sm,
-            onPressed: page >= totalPages ? null : () => onChange(page + 1)),
-      ]),
+            onPressed: page <= 1 ? null : () => onChange(page - 1),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              '第 $page / $totalPages 页${extra != null ? ' · $extra' : ''}',
+              style: TextStyle(color: c.textMuted, fontSize: AppSize.fsSm),
+            ),
+          ),
+          Semantics(
+            identifier: 'plaza-next',
+            child: HtButton(
+              label: '下一页',
+              variant: HtVariant.ghost,
+              size: HtSize.sm,
+              onPressed: page >= totalPages ? null : () => onChange(page + 1),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

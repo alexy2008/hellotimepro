@@ -1,198 +1,258 @@
-// 账号设置：基本信息（昵称/头像）+ 修改密码（改后 3 秒登出）。= React MeProfilePage.tsx。
-import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
-
 import '../../models/models.dart';
 import '../../stores/auth.dart';
 import '../../stores/providers.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/components.dart';
-import '../../theme/tokens.dart';
+import '../../utils/format.dart';
 import '../../widgets/avatar_picker.dart';
+import '../../widgets/main_layout.dart';
+import '../../widgets/mobile_shell.dart';
 
-class MeProfilePage extends ConsumerStatefulWidget {
+final _avatars = FutureProvider.autoDispose<List<Avatar>>(
+  (ref) => ref.read(apiClientProvider).avatars(),
+);
+
+class MeProfilePage extends ConsumerWidget {
   const MeProfilePage({super.key});
   @override
-  ConsumerState<MeProfilePage> createState() => _MeProfilePageState();
+  Widget build(BuildContext context, WidgetRef ref) {
+    final auth = ref.watch(authProvider);
+    return auth.user == null
+        ? const SizedBox()
+        : _ProfileForm(key: ValueKey(auth.revision), user: auth.user!);
+  }
 }
 
-class _MeProfilePageState extends ConsumerState<MeProfilePage> {
-  List<Avatar> _avatars = [];
-  final _nickname = TextEditingController();
-  String? _avatarId;
-  bool _profileBusy = false;
-  ({AlertVariant v, String text})? _profileMsg;
-
-  final _oldPwd = TextEditingController();
-  final _newPwd = TextEditingController();
-  final _confirmPwd = TextEditingController();
-  bool _pwdBusy = false;
-  ({AlertVariant v, String text})? _pwdMsg;
-
+class _ProfileForm extends ConsumerStatefulWidget {
+  const _ProfileForm({super.key, required this.user});
+  final User user;
   @override
-  void initState() {
-    super.initState();
-    final user = ref.read(authProvider).user;
-    _nickname.text = user?.nickname ?? '';
-    _avatarId = user?.avatarId;
-    WidgetsBinding.instance.addPostFrameCallback((_) async {
-      try {
-        final list = await ref.read(apiClientProvider).avatars();
-        if (mounted) setState(() => _avatars = list);
-      } catch (_) {/* 静默 */}
-    });
-  }
+  ConsumerState<_ProfileForm> createState() => _ProfileFormState();
+}
+
+class _ProfileFormState extends ConsumerState<_ProfileForm> {
+  late final _nickname = TextEditingController(text: widget.user.nickname);
+  late String _avatar = widget.user.avatarId;
+  final _current = TextEditingController(),
+      _new = TextEditingController(),
+      _confirmation = TextEditingController();
+  bool _saving = false, _changing = false;
+  ({String text, AlertVariant tone})? _profileNote, _passwordNote;
 
   @override
   void dispose() {
-    _nickname.dispose();
-    _oldPwd.dispose();
-    _newPwd.dispose();
-    _confirmPwd.dispose();
+    for (final field in [_nickname, _current, _new, _confirmation]) {
+      field.dispose();
+    }
     super.dispose();
   }
 
-  Future<void> _saveProfile() async {
+  Future<void> _save() async {
+    if (_saving) return;
     final user = ref.read(authProvider).user;
     if (user == null) return;
+    final nick = _nickname.text.trim();
+    if (nick != user.nickname && !validNickname(nick)) {
+      setState(
+        () => _profileNote = (
+          text: '昵称须为 2–20 位字母、数字、下划线或连字符。',
+          tone: AlertVariant.danger,
+        ),
+      );
+      return;
+    }
+    if (nick == user.nickname && _avatar == user.avatarId) {
+      setState(() => _profileNote = (text: '没有改动', tone: AlertVariant.info));
+      return;
+    }
+    FocusScope.of(context).unfocus();
     setState(() {
-      _profileMsg = null;
-      _profileBusy = true;
+      _saving = true;
+      _profileNote = null;
     });
     try {
-      final patch = UpdateProfileRequest(
-        nickname: _nickname.text != user.nickname ? _nickname.text.trim() : null,
-        avatarId: (_avatarId != null && _avatarId != user.avatarId) ? _avatarId : null,
-      );
-      if (patch.nickname == null && patch.avatarId == null) {
-        setState(() => _profileMsg = (v: AlertVariant.info, text: '没有改动'));
-        return;
-      }
-      await ref.read(apiClientProvider).updateProfile(patch);
-      await ref.read(authProvider.notifier).refreshMe();
-      setState(() => _profileMsg = (v: AlertVariant.success, text: '已保存'));
+      final updated = await ref
+          .read(apiClientProvider)
+          .updateProfile(
+            UpdateProfileRequest(
+              nickname: nick == user.nickname ? null : nick,
+              avatarId: _avatar == user.avatarId ? null : _avatar,
+            ),
+          );
+      if (!mounted) return;
+      ref.read(authProvider.notifier).updateUser(updated);
+      setState(() => _profileNote = (text: '已保存', tone: AlertVariant.success));
     } catch (e) {
-      setState(() => _profileMsg = (v: AlertVariant.danger, text: e is ApiException ? e.message : '保存失败'));
+      if (mounted) {
+        setState(
+          () => _profileNote = (
+            text: e is ApiException ? e.message : '保存失败，请重试。',
+            tone: AlertVariant.danger,
+          ),
+        );
+      }
     } finally {
-      if (mounted) setState(() => _profileBusy = false);
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _changePassword() async {
-    setState(() => _pwdMsg = null);
-    if (_newPwd.text != _confirmPwd.text) {
-      setState(() => _pwdMsg = (v: AlertVariant.danger, text: '两次输入的新密码不一致'));
+    if (_changing) return;
+    final error = _current.text.isEmpty
+        ? '请填写当前密码。'
+        : !validNewPassword(_new.text)
+        ? '新密码须为 8–128 位，并含字母和数字。'
+        : _new.text != _confirmation.text
+        ? '两次输入的新密码不一致。'
+        : null;
+    if (error != null) {
+      setState(() => _passwordNote = (text: error, tone: AlertVariant.danger));
       return;
     }
-    setState(() => _pwdBusy = true);
+    FocusScope.of(context).unfocus();
+    final session = ref.read(authProvider.notifier);
+    setState(() {
+      _changing = true;
+      _passwordNote = null;
+    });
     try {
       await ref
           .read(apiClientProvider)
-          .changePassword(ChangePasswordRequest(currentPassword: _oldPwd.text, newPassword: _newPwd.text));
-      setState(() {
-        _pwdMsg = (v: AlertVariant.success, text: '密码已更新，3 秒后将自动登出。');
-        _oldPwd.clear();
-        _newPwd.clear();
-        _confirmPwd.clear();
-      });
-      Timer(const Duration(seconds: 3), () async {
-        await ref.read(authProvider.notifier).logout(callServer: false);
-        if (mounted) context.go('/login');
-      });
+          .changePassword(
+            ChangePasswordRequest(
+              currentPassword: _current.text,
+              newPassword: _new.text,
+            ),
+          );
+      if (mounted) {
+        ScaffoldMessenger.of(
+          context,
+        ).showSnackBar(const SnackBar(content: Text('密码已更新，请重新登录。')));
+        context.go(loginLocation('/me'));
+      }
+      await session.logout(callServer: false);
     } catch (e) {
-      setState(() => _pwdMsg = (v: AlertVariant.danger, text: e is ApiException ? e.message : '修改失败'));
+      if (mounted) {
+        setState(
+          () => _passwordNote = (
+            text: e is ApiException ? e.message : '修改失败，请重试。',
+            tone: AlertVariant.danger,
+          ),
+        );
+      }
     } finally {
-      if (mounted) setState(() => _pwdBusy = false);
+      if (mounted) setState(() => _changing = false);
     }
   }
 
   @override
   Widget build(BuildContext context) {
+    final avatars = ref.watch(_avatars);
+    final user = widget.user;
     final c = context.colors;
-    final user = ref.watch(authProvider).user;
-    return Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-      Text('账号设置',
-          style: TextStyle(
-              color: c.textPrimary, fontSize: AppSize.fs2xl, fontWeight: AppFont.bold, fontFamilyFallback: AppFont.display)),
-      const SizedBox(height: 16),
-      // 基本信息
-      Container(
-        padding: const EdgeInsets.all(24),
-        decoration: cardDecoration(context),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('基本信息',
-              style: TextStyle(color: c.textPrimary, fontSize: AppSize.fsXl, fontWeight: AppFont.semibold)),
-          const SizedBox(height: 20),
-          const FieldLabel('邮箱'),
-          TextField(
-              enabled: false,
-              controller: TextEditingController(text: user?.email ?? ''),
-              decoration: htInputDecoration(context),
-              style: TextStyle(color: c.textDisabled)),
-          Text('邮箱作为登录账号不可修改。', style: TextStyle(color: c.textMuted, fontSize: AppSize.fsSm)),
-          const SizedBox(height: 16),
-          const FieldLabel('昵称'),
-          TextField(
-              controller: _nickname,
-              maxLength: 20,
-              decoration: htInputDecoration(context).copyWith(counterText: ''),
-              style: TextStyle(color: c.textPrimary)),
-          const SizedBox(height: 16),
-          const FieldLabel('头像'),
-          const SizedBox(height: 8),
-          AvatarPicker(avatars: _avatars, value: _avatarId, onChange: (id) => setState(() => _avatarId = id)),
-          if (_profileMsg != null) ...[const SizedBox(height: 16), HtAlert(variant: _profileMsg!.v, text: _profileMsg!.text)],
-          const SizedBox(height: 16),
-          Row(mainAxisAlignment: MainAxisAlignment.end, children: [
-            HtButton(
-                label: '重置',
-                variant: HtVariant.ghost,
-                onPressed: () => setState(() {
-                      _nickname.text = user?.nickname ?? '';
-                      _avatarId = user?.avatarId;
-                    })),
-            const SizedBox(width: 8),
-            HtButton(
-                label: _profileBusy ? '保存中…' : '保存更改',
-                variant: HtVariant.primary,
-                loading: _profileBusy,
-                onPressed: _profileBusy ? null : _saveProfile),
-          ]),
-        ]),
-      ),
-      const SizedBox(height: 24),
-      // 修改密码
-      Container(
-        padding: const EdgeInsets.all(24),
-        decoration: cardDecoration(context),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Text('修改密码', style: TextStyle(color: c.textPrimary, fontSize: AppSize.fsXl, fontWeight: AppFont.semibold)),
-          const SizedBox(height: 20),
-          const FieldLabel('当前密码'),
-          TextField(controller: _oldPwd, obscureText: true, decoration: htInputDecoration(context), style: TextStyle(color: c.textPrimary)),
-          const SizedBox(height: 16),
-          const FieldLabel('新密码'),
-          TextField(controller: _newPwd, obscureText: true, decoration: htInputDecoration(context), style: TextStyle(color: c.textPrimary)),
-          Text('至少 8 位且需含字母和数字；保存后所有 refresh token 会被吊销。',
-              style: TextStyle(color: c.textMuted, fontSize: AppSize.fsSm)),
-          const SizedBox(height: 16),
-          const FieldLabel('确认新密码'),
-          TextField(
-              controller: _confirmPwd, obscureText: true, decoration: htInputDecoration(context), style: TextStyle(color: c.textPrimary)),
-          if (_pwdMsg != null) ...[const SizedBox(height: 16), HtAlert(variant: _pwdMsg!.v, text: _pwdMsg!.text)],
-          const SizedBox(height: 16),
-          Align(
-            alignment: Alignment.centerRight,
-            child: HtButton(
-                label: _pwdBusy ? '更新中…' : '更新密码',
-                variant: HtVariant.primary,
-                loading: _pwdBusy,
-                onPressed: _pwdBusy ? null : _changePassword),
+    return Container2(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        spacing: 14,
+        children: [
+          MobileCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              children: [
+                Text('基本信息', style: context.heading(20)),
+                const FieldLabel('邮箱'),
+                Text(user.email, style: TextStyle(color: c.textMuted)),
+                const FieldLabel('昵称'),
+                TextField(
+                  controller: _nickname,
+                  decoration: htInputDecoration(context),
+                  inputFormatters: [
+                    TextInputFormatter.withFunction(
+                      (old, next) => next.text.runes.length <= 20 ? next : old,
+                    ),
+                  ],
+                ),
+                const FieldLabel('头像'),
+                if (avatars.isLoading)
+                  const Center(child: CircularProgressIndicator()),
+                if (avatars.hasError)
+                  HtButton(
+                    label: '重试加载头像',
+                    variant: HtVariant.ghost,
+                    onPressed: () => ref.invalidate(_avatars),
+                  ),
+                if (avatars.asData != null)
+                  AvatarPicker(
+                    avatars: avatars.asData!.value,
+                    value: _avatar,
+                    onChange: (id) => setState(() => _avatar = id),
+                  ),
+                if (_profileNote != null)
+                  HtAlert(
+                    text: _profileNote!.text,
+                    variant: _profileNote!.tone,
+                  ),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  spacing: 8,
+                  children: [
+                    HtButton(
+                      label: '重置',
+                      variant: HtVariant.ghost,
+                      onPressed: _saving
+                          ? null
+                          : () => setState(() {
+                              _nickname.text = user.nickname;
+                              _avatar = user.avatarId;
+                            }),
+                    ),
+                    HtButton(label: '保存更改', loading: _saving, onPressed: _save),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ]),
+          MobileCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              spacing: 10,
+              children: [
+                Text('修改密码', style: context.heading(20)),
+                for (final (label, field) in [
+                  ('当前密码', _current),
+                  ('新密码', _new),
+                  ('确认新密码', _confirmation),
+                ]) ...[
+                  FieldLabel(label),
+                  TextField(
+                    controller: field,
+                    obscureText: true,
+                    decoration: htInputDecoration(context),
+                  ),
+                ],
+                if (_passwordNote != null)
+                  HtAlert(
+                    text: _passwordNote!.text,
+                    variant: _passwordNote!.tone,
+                  ),
+                Align(
+                  alignment: Alignment.centerRight,
+                  child: HtButton(
+                    label: '更新密码',
+                    loading: _changing,
+                    onPressed: _changePassword,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
-    ]);
+    );
   }
 }

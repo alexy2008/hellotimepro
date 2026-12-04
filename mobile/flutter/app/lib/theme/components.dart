@@ -1,10 +1,3 @@
-// ============================================================
-// 共享组件样式：按钮（变体 × 尺寸）、卡片装饰、输入框装饰、Alert、字段标签。
-// 对齐 spec/styles/cyber.css 的 cy-btn / cy-card / cy-alert 等。
-// primary = 信号青；success = 薄荷绿；ghost = 描边；hero* = 流光渐变 + 辉光。
-// 紫色(brand) 不作主按钮色，仅用于标题/品牌点缀。
-// ============================================================
-
 import 'package:flutter/material.dart';
 import 'app_theme.dart';
 import 'tokens.dart';
@@ -42,7 +35,9 @@ class HtButton extends StatefulWidget {
 class _HtButtonState extends State<HtButton> {
   bool _hover = false;
 
-  bool get _hero => widget.variant == HtVariant.heroPrimary || widget.variant == HtVariant.heroSuccess;
+  bool get _hero =>
+      widget.variant == HtVariant.heroPrimary ||
+      widget.variant == HtVariant.heroSuccess;
   bool get _enabled => widget.onPressed != null && !widget.loading;
 
   EdgeInsets get _pad {
@@ -81,11 +76,10 @@ class _HtButtonState extends State<HtButton> {
     switch (widget.variant) {
       case HtVariant.primary:
         fg = c.signalOn;
-        bg = _hover ? c.signalHover : c.signalPrimary;
-        glow = c.signalPrimary.withValues(alpha: 0.45);
+        gradient = c.gradientBrandHero;
       case HtVariant.success:
-        fg = c.successOn;
-        bg = c.successSolid.withValues(alpha: _hover ? 0.85 : 1);
+        fg = c.surface0;
+        bg = c.successFg.withValues(alpha: _hover ? 0.85 : 1);
         glow = c.successFg.withValues(alpha: 0.45);
       case HtVariant.ghost:
         fg = c.textPrimary;
@@ -96,21 +90,25 @@ class _HtButtonState extends State<HtButton> {
         bg = _hover ? c.dangerBg : Colors.transparent;
       case HtVariant.heroPrimary:
         fg = Colors.white;
-        gradient = AppGradients.primaryFlow;
+        gradient = c.gradientBrandHero;
         glow = c.signalPrimary.withValues(alpha: 0.45);
       case HtVariant.heroSuccess:
         fg = Colors.white;
-        gradient = AppGradients.successFlow;
+        gradient = LinearGradient(colors: [c.successFg, c.brandPrimary]);
         glow = c.successFg.withValues(alpha: 0.45);
     }
 
-    final radius = BorderRadius.circular(_hero ? 999 : AppSize.radiusMd);
+    final radius = BorderRadius.circular(_hero ? 999 : c.radiusSm);
     final content = Row(
       mainAxisSize: widget.fullWidth ? MainAxisSize.max : MainAxisSize.min,
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         if (widget.loading) ...[
-          SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: fg)),
+          SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(strokeWidth: 2, color: fg),
+          ),
           const SizedBox(width: 8),
         ] else if (widget.icon != null) ...[
           Icon(widget.icon, size: _fontSize + 2, color: fg),
@@ -118,12 +116,25 @@ class _HtButtonState extends State<HtButton> {
         ],
         if (widget.child != null)
           DefaultTextStyle.merge(
-            style: TextStyle(color: fg, fontSize: _fontSize, fontWeight: _hero ? AppFont.bold : AppFont.semibold),
-            child: IconTheme.merge(data: IconThemeData(color: fg), child: widget.child!),
+            style: TextStyle(
+              color: fg,
+              fontSize: _fontSize,
+              fontWeight: _hero ? AppFont.bold : AppFont.semibold,
+            ),
+            child: IconTheme.merge(
+              data: IconThemeData(color: fg),
+              child: widget.child!,
+            ),
           )
         else if (widget.label != null)
-          Text(widget.label!,
-              style: TextStyle(color: fg, fontSize: _fontSize, fontWeight: _hero ? AppFont.bold : AppFont.semibold)),
+          Text(
+            widget.label!,
+            style: TextStyle(
+              color: fg,
+              fontSize: _fontSize,
+              fontWeight: _hero ? AppFont.bold : AppFont.semibold,
+            ),
+          ),
       ],
     );
 
@@ -133,10 +144,13 @@ class _HtButtonState extends State<HtButton> {
       onExit: (_) => setState(() => _hover = false),
       child: Opacity(
         opacity: _enabled ? 1 : 0.5,
-        child: GestureDetector(
+        child: InkWell(
+          borderRadius: radius,
           onTap: _enabled ? widget.onPressed : null,
           child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
+            duration: context.reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 140),
             width: widget.fullWidth ? double.infinity : null,
             padding: _pad,
             decoration: BoxDecoration(
@@ -145,7 +159,13 @@ class _HtButtonState extends State<HtButton> {
               borderRadius: radius,
               border: border,
               boxShadow: glow != null
-                  ? [BoxShadow(color: glow, blurRadius: _hover ? 18 : 12, spreadRadius: _hover ? 1 : 0)]
+                  ? [
+                      BoxShadow(
+                        color: glow,
+                        blurRadius: _hover ? 18 : 12,
+                        spreadRadius: _hover ? 1 : 0,
+                      ),
+                    ]
                   : null,
             ),
             child: content,
@@ -161,18 +181,22 @@ BoxDecoration cardDecoration(BuildContext context, {Color? border}) {
   final c = context.colors;
   return BoxDecoration(
     color: c.surface1,
-    borderRadius: BorderRadius.circular(AppSize.radiusLg),
+    borderRadius: BorderRadius.circular(c.radiusLg),
     border: Border.all(color: border ?? c.borderSubtle),
   );
 }
 
 /// 输入框装饰（= fieldStyle / cy 输入）。
-InputDecoration htInputDecoration(BuildContext context, {String? hint, Widget? suffix}) {
+InputDecoration htInputDecoration(
+  BuildContext context, {
+  String? hint,
+  Widget? suffix,
+}) {
   final c = context.colors;
   OutlineInputBorder b(Color col) => OutlineInputBorder(
-        borderRadius: BorderRadius.circular(AppSize.radiusMd),
-        borderSide: BorderSide(color: col),
-      );
+    borderRadius: BorderRadius.circular(c.radiusSm),
+    borderSide: BorderSide(color: col),
+  );
   return InputDecoration(
     isDense: true,
     filled: true,
@@ -196,13 +220,25 @@ class FieldLabel extends StatelessWidget {
     final c = context.colors;
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
-      child: Row(children: [
-        Text(text, style: TextStyle(color: c.textSecondary, fontSize: AppSize.fsSm, fontWeight: AppFont.medium)),
-        if (hint != null) ...[
-          const SizedBox(width: 6),
-          Text(hint!, style: TextStyle(color: c.textMuted, fontSize: AppSize.fsSm)),
+      child: Row(
+        children: [
+          Text(
+            text,
+            style: TextStyle(
+              color: c.textSecondary,
+              fontSize: AppSize.fsSm,
+              fontWeight: AppFont.medium,
+            ),
+          ),
+          if (hint != null) ...[
+            const SizedBox(width: 6),
+            Text(
+              hint!,
+              style: TextStyle(color: c.textMuted, fontSize: AppSize.fsSm),
+            ),
+          ],
         ],
-      ]),
+      ),
     );
   }
 }
@@ -212,7 +248,11 @@ enum AlertVariant { info, success, danger }
 class HtAlert extends StatelessWidget {
   final AlertVariant variant;
   final String text;
-  const HtAlert({super.key, this.variant = AlertVariant.info, required this.text});
+  const HtAlert({
+    super.key,
+    this.variant = AlertVariant.info,
+    required this.text,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -237,14 +277,26 @@ class HtAlert extends StatelessWidget {
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: bg.withValues(alpha: 0.5),
-        borderRadius: BorderRadius.circular(AppSize.radiusMd),
+        borderRadius: BorderRadius.circular(c.radiusSm),
         border: Border.all(color: fg.withValues(alpha: 0.3)),
       ),
-      child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-        Icon(icon, size: 18, color: fg),
-        const SizedBox(width: 12),
-        Expanded(child: Text(text, style: TextStyle(color: c.textSecondary, fontSize: AppSize.fsSm, height: 1.4))),
-      ]),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(icon, size: 18, color: fg),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(
+                color: c.textSecondary,
+                fontSize: AppSize.fsSm,
+                height: 1.4,
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

@@ -1,25 +1,34 @@
-// 主题状态：dark/light，持久化到 shared_preferences（= React stores/theme.ts）。
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'providers.dart';
 
-enum AppThemeMode { dark, light }
+enum AppSkin { paper, amber }
 
-class ThemeNotifier extends Notifier<AppThemeMode> {
-  static const _key = 'hellotime.theme';
-
+class AppearanceNotifier extends Notifier<({AppSkin skin, bool dark})> {
   @override
-  AppThemeMode build() {
-    final v = ref.read(sharedPrefsProvider).getString(_key);
-    return v == 'light' ? AppThemeMode.light : AppThemeMode.dark;
+  ({AppSkin skin, bool dark}) build() {
+    final prefs = ref.read(sharedPrefsProvider);
+    return (
+      skin: prefs.getString('hellotime.skin') == 'amber'
+          ? AppSkin.amber
+          : AppSkin.paper,
+      dark: prefs.getString('hellotime.theme') == 'dark',
+    );
   }
 
-  void toggle() => _set(state == AppThemeMode.dark ? AppThemeMode.light : AppThemeMode.dark);
-  void setMode(AppThemeMode m) => _set(m);
+  void select(AppSkin skin) {
+    state = (skin: skin, dark: state.dark);
+    ref.read(sharedPrefsProvider).setString('hellotime.skin', skin.name);
+  }
 
-  void _set(AppThemeMode m) {
-    state = m;
-    ref.read(sharedPrefsProvider).setString(_key, m.name);
+  void toggle() {
+    state = (skin: state.skin, dark: !state.dark);
+    ref
+        .read(sharedPrefsProvider)
+        .setString('hellotime.theme', state.dark ? 'dark' : 'light');
   }
 }
 
-final themeProvider = NotifierProvider<ThemeNotifier, AppThemeMode>(ThemeNotifier.new);
+final themeProvider =
+    NotifierProvider<AppearanceNotifier, ({AppSkin skin, bool dark})>(
+      AppearanceNotifier.new,
+    );

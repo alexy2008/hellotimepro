@@ -1,118 +1,245 @@
-// 8 位胶囊码逐格输入：自动前进 / 退格回退 / 大写过滤。整串粘贴由外部按钮处理。
-// = React CapsuleCodeInput.tsx。
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import '../models/models.dart';
+import '../stores/auth.dart';
+import '../stores/providers.dart';
 import '../theme/app_theme.dart';
+import '../theme/components.dart';
 import '../theme/tokens.dart';
+import '../utils/format.dart';
+import 'mobile_shell.dart';
 
-const _len = 8;
-
-class CapsuleCodeInput extends StatefulWidget {
-  final String value;
-  final ValueChanged<String> onChanged;
-  final ValueChanged<String>? onComplete;
-  const CapsuleCodeInput({super.key, required this.value, required this.onChanged, this.onComplete});
-
+class CapsuleCodeFormatter extends TextInputFormatter {
+  const CapsuleCodeFormatter();
   @override
-  State<CapsuleCodeInput> createState() => _CapsuleCodeInputState();
+  TextEditingValue formatEditUpdate(
+    TextEditingValue oldValue,
+    TextEditingValue newValue,
+  ) {
+    if (newValue.composing.isValid && !newValue.composing.isCollapsed) {
+      return newValue;
+    }
+    final old = oldValue.text;
+    final raw = newValue.text;
+    var prefix = 0;
+    while (prefix < old.length &&
+        prefix < raw.length &&
+        old[prefix] == raw[prefix]) {
+      prefix++;
+    }
+    var suffix = 0;
+    while (suffix < old.length - prefix &&
+        suffix < raw.length - prefix &&
+        old[old.length - 1 - suffix] == raw[raw.length - 1 - suffix]) {
+      suffix++;
+    }
+    final inserted = normalizeCapsuleCode(
+      raw.substring(prefix, raw.length - suffix),
+    );
+    final paste = inserted.length == 8;
+    final code = paste ? inserted : normalizeCapsuleCode(raw);
+    if (code == raw) return newValue;
+    final offset = newValue.selection.extentOffset.clamp(0, raw.length);
+    final cursor = paste
+        ? 8
+        : normalizeCapsuleCode(raw.substring(0, offset)).length;
+    return TextEditingValue(
+      text: code,
+      selection: TextSelection.collapsed(offset: cursor),
+    );
+  }
 }
 
-class _CapsuleCodeInputState extends State<CapsuleCodeInput> {
-  late final List<TextEditingController> _ctrls;
-  late final List<FocusNode> _nodes;
-
+class CapsuleCodeInput extends ConsumerStatefulWidget {
+  const CapsuleCodeInput({super.key});
   @override
-  void initState() {
-    super.initState();
-    _ctrls = List.generate(_len, (i) => TextEditingController(text: _charAt(widget.value, i)));
-    _nodes = List.generate(_len, (_) => FocusNode());
-  }
+  ConsumerState<CapsuleCodeInput> createState() => _CapsuleCodeInputState();
+}
 
+class _CapsuleCodeInputState extends ConsumerState<CapsuleCodeInput>
+    with AutomaticKeepAliveClientMixin {
   @override
-  void didUpdateWidget(CapsuleCodeInput old) {
-    super.didUpdateWidget(old);
-    if (old.value != widget.value) {
-      for (var i = 0; i < _len; i++) {
-        final ch = _charAt(widget.value, i);
-        if (_ctrls[i].text != ch) _ctrls[i].text = ch;
-      }
-    }
-  }
+  bool get wantKeepAlive => true;
+  final _ctrl = TextEditingController();
+  final _focus = FocusNode();
+  String _code = '';
+  String? _error;
+  int _request = 0;
+  bool _busy = false;
 
   @override
   void dispose() {
-    for (final c in _ctrls) {
-      c.dispose();
-    }
-    for (final n in _nodes) {
-      n.dispose();
-    }
+    _request++;
+    _ctrl.dispose();
+    _focus.dispose();
     super.dispose();
   }
 
-  String _charAt(String s, int i) => i < s.length ? s[i].toUpperCase() : '';
-
-  String _collect() => _ctrls.map((c) => c.text).join();
-
-  void _onCellChanged(int i, String raw) {
-    final sanitized = raw.toUpperCase().replaceAll(RegExp('[^A-Z0-9]'), '');
-    final ch = sanitized.isEmpty ? '' : sanitized.characters.last;
-    _ctrls[i].text = ch;
-    final value = _collect();
-    widget.onChanged(value);
-    if (ch.isNotEmpty && i < _len - 1) _nodes[i + 1].requestFocus();
-    if (value.length == _len && !value.contains('')) widget.onComplete?.call(value);
+  Future<void> _search(String code) async {
+    if (code == _code) return;
+    final id = ++_request;
+    setState(() {
+      _code = code;
+      _error = null;
+      _busy = code.length == 8;
+    });
+    if (!_busy) return;
+    final revision = ref.read(authProvider).revision;
+    try {
+      final cap = await ref.read(apiClientProvider).capsuleByCode(code);
+      if (!mounted ||
+          id != _request ||
+          revision != ref.read(authProvider).revision ||
+          ModalRoute.isCurrentOf(context) == false ||
+          !TickerMode.valuesOf(context).enabled) {
+        return;
+      }
+      _focus.unfocus();
+      context.push(
+        detailLocation(context, cap.code),
+        extra: (capsule: cap, revision: revision),
+      );
+    } catch (e) {
+      if (mounted &&
+          id == _request &&
+          revision == ref.read(authProvider).revision) {
+        setState(
+          () => _error = e is ApiException && e.status == 404
+              ? '查无此码，请核对后重试。'
+              : '暂时无法查询，请重试。',
+        );
+      }
+    } finally {
+      if (mounted && id == _request) setState(() => _busy = false);
+    }
   }
 
-  KeyEventResult _onKey(int i, KeyEvent e) {
-    if (e is KeyDownEvent && e.logicalKey == LogicalKeyboardKey.backspace && _ctrls[i].text.isEmpty && i > 0) {
-      _nodes[i - 1].requestFocus();
-      _ctrls[i - 1].clear();
-      widget.onChanged(_collect());
-      return KeyEventResult.handled;
-    }
-    return KeyEventResult.ignored;
+  void _replace(String text) {
+    final code = normalizeCapsuleCode(text);
+    _ctrl.value = TextEditingValue(
+      text: code,
+      selection: TextSelection.collapsed(offset: code.length),
+    );
+    _search(code);
   }
 
   @override
   Widget build(BuildContext context) {
+    super.build(context);
     final c = context.colors;
-    return Row(
-      mainAxisAlignment: MainAxisAlignment.center,
+    final radius = BorderRadius.circular(c.radiusSm);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: 8,
       children: [
-        for (var i = 0; i < _len; i++)
-          Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 4),
-            child: SizedBox(
-              width: 44,
-              height: 54,
-              child: Focus(
-                onKeyEvent: (_, e) => _onKey(i, e),
-                child: TextField(
-                  controller: _ctrls[i],
-                  focusNode: _nodes[i],
-                  textAlign: TextAlign.center,
-                  textCapitalization: TextCapitalization.characters,
-                  maxLength: 1,
-                  style: TextStyle(
-                      color: c.textPrimary, fontSize: AppSize.fsXl, fontWeight: AppFont.bold, letterSpacing: 1),
-                  decoration: InputDecoration(
-                    counterText: '',
-                    filled: true,
-                    fillColor: c.surface3,
-                    contentPadding: EdgeInsets.zero,
-                    enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppSize.radiusMd),
-                        borderSide: BorderSide(color: c.borderDefault)),
-                    focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(AppSize.radiusMd),
-                        borderSide: BorderSide(color: c.signalPrimary, width: 1.5)),
-                  ),
-                  onChanged: (v) => _onCellChanged(i, v),
+        SizedBox(
+          height: 43,
+          child: Stack(
+            children: [
+              ExcludeSemantics(
+                child: Row(
+                  spacing: 4,
+                  children: [
+                    for (var i = 0; i < 8; i++) ...[
+                      if (i == 4) const SizedBox(width: 3),
+                      Expanded(
+                        child: Container(
+                          alignment: Alignment.center,
+                          height: 43,
+                          decoration: BoxDecoration(
+                            color: c.surface3,
+                            borderRadius: radius,
+                            border: Border.all(
+                              color: i == _code.length
+                                  ? c.signalPrimary
+                                  : c.borderDefault,
+                            ),
+                          ),
+                          child: Text(
+                            i < _code.length ? _code[i] : '·',
+                            style: TextStyle(
+                              color: i < _code.length
+                                  ? c.signalPrimary
+                                  : c.textMuted,
+                              fontSize: 19,
+                              fontWeight: FontWeight.w600,
+                              fontFamilyFallback: AppFont.mono,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
-            ),
+              Positioned.fill(
+                child: Semantics(
+                  identifier: 'code-input',
+                  label: '八位胶囊码',
+                  child: TextField(
+                    key: const ValueKey('code-input'),
+                    controller: _ctrl,
+                    focusNode: _focus,
+                    keyboardType: TextInputType.visiblePassword,
+                    autocorrect: false,
+                    enableSuggestions: false,
+                    textCapitalization: TextCapitalization.characters,
+                    inputFormatters: const [CapsuleCodeFormatter()],
+                    style: const TextStyle(
+                      color: Colors.transparent,
+                      fontSize: 16,
+                    ),
+                    cursorColor: Colors.transparent,
+                    decoration: const InputDecoration(border: InputBorder.none),
+                    onChanged: (text) => _search(normalizeCapsuleCode(text)),
+                  ),
+                ),
+              ),
+            ],
           ),
+        ),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            HtButton(
+              label: '粘贴胶囊码',
+              size: HtSize.sm,
+              variant: HtVariant.ghost,
+              onPressed: () async {
+                final clip = await Clipboard.getData(Clipboard.kTextPlain);
+                if (mounted && clip?.text != null) _replace(clip!.text!);
+              },
+            ),
+            if (_code.isNotEmpty)
+              HtButton(
+                label: '清空',
+                size: HtSize.sm,
+                variant: HtVariant.ghost,
+                onPressed: () => _replace(''),
+              ),
+            if (_busy) const Text('查找中…'),
+          ],
+        ),
+        if (_error != null) ...[
+          Semantics(
+            identifier: 'open-error',
+            child: Text(_error!, style: TextStyle(color: c.dangerFg)),
+          ),
+          HtButton(
+            label: '重试查询',
+            variant: HtVariant.ghost,
+            size: HtSize.sm,
+            onPressed: () {
+              final code = _code;
+              _code = '';
+              _search(code);
+            },
+          ),
+        ],
       ],
     );
   }

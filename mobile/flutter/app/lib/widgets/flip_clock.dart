@@ -1,69 +1,112 @@
-// 翻页时钟倒计时单元：数字切换用 AnimatedSwitcher 做翻滚过渡。
-// = SwiftUI FlipUnit / React CalendarUnit。
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
 import '../utils/format.dart';
 
 class FlipClock extends StatelessWidget {
-  final int days;
-  final int hours;
-  final int minutes;
-  final int seconds;
-  final Color accent;
-  const FlipClock({
-    super.key,
-    required this.days,
-    required this.hours,
-    required this.minutes,
-    required this.seconds,
-    required this.accent,
-  });
+  const FlipClock({super.key, required this.countdown});
+  final Countdown countdown;
 
   @override
-  Widget build(BuildContext context) {
-    return Row(mainAxisAlignment: MainAxisAlignment.center, crossAxisAlignment: CrossAxisAlignment.start, children: [
-      _unit(context, days, '天'),
-      _sep(context),
-      _unit(context, hours, '时'),
-      _sep(context),
-      _unit(context, minutes, '分'),
-      _sep(context),
-      _unit(context, seconds, '秒'),
-    ]);
-  }
-
-  Widget _sep(BuildContext context) => Padding(
-        padding: const EdgeInsets.only(top: 14, left: 6, right: 6),
-        child: Text(':', style: TextStyle(color: context.colors.textMuted, fontSize: AppSize.fs3xl, fontWeight: AppFont.bold)),
-      );
+  Widget build(BuildContext context) => Row(
+    spacing: 7,
+    children: [
+      _unit(context, countdown.days, '天'),
+      _unit(context, countdown.hours, '时'),
+      _unit(context, countdown.minutes, '分'),
+      _unit(context, countdown.seconds, '秒'),
+    ],
+  );
 
   Widget _unit(BuildContext context, int value, String label) {
     final c = context.colors;
-    final str = pad2(value);
-    return Column(children: [
-      Container(
-        constraints: const BoxConstraints(minWidth: 64),
-        padding: const EdgeInsets.symmetric(vertical: 12, horizontal: 8),
-        decoration: BoxDecoration(
-          color: c.surface2,
-          borderRadius: BorderRadius.circular(AppSize.radiusMd),
-          border: Border.all(color: c.borderSubtle),
-        ),
-        child: AnimatedSwitcher(
-          duration: const Duration(milliseconds: 350),
-          transitionBuilder: (child, anim) => SlideTransition(
-            position: Tween(begin: const Offset(0, -0.4), end: Offset.zero).animate(anim),
-            child: FadeTransition(opacity: anim, child: child),
+    final paper = context.paper;
+    final text = pad2(value);
+    return Expanded(
+      flex: label == '天' && value > 99 ? 14 : 10,
+      child: Column(
+        spacing: 5,
+        children: [
+          ClipRRect(
+            borderRadius: BorderRadius.circular(c.radiusSm),
+            child: Container(
+              color: c.surface3,
+              alignment: Alignment.center,
+              height: 48,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  AnimatedSwitcher(
+                    duration: context.reduceMotion
+                        ? Duration.zero
+                        : const Duration(milliseconds: 240),
+                    transitionBuilder: (child, animation) {
+                      if (paper) {
+                        return FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween(
+                              begin: const Offset(0, .26),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        );
+                      }
+                      return AnimatedBuilder(
+                        animation: animation,
+                        child: child,
+                        builder: (context, child) {
+                          final value = animation.value;
+                          final incoming =
+                              animation.status != AnimationStatus.reverse;
+                          final shown = incoming ? value >= .5 : value > .5;
+                          final angle =
+                              (1 - value) * math.pi * (incoming ? 1 : -1);
+                          return Opacity(
+                            opacity: shown ? 1 : 0,
+                            child: Transform(
+                              alignment: Alignment.center,
+                              transform: Matrix4.identity()
+                                ..setEntry(3, 2, .002)
+                                ..rotateX(angle),
+                              child: child,
+                            ),
+                          );
+                        },
+                      );
+                    },
+                    child: Text(
+                      text,
+                      key: ValueKey(text),
+                      maxLines: 1,
+                      style: TextStyle(
+                        color: c.capsuleSealedAccent,
+                        fontSize: 23,
+                        fontWeight: FontWeight.bold,
+                        fontFamilyFallback: AppFont.mono,
+                      ),
+                    ),
+                  ),
+                  if (!paper)
+                    Positioned.fill(
+                      child: Align(
+                        alignment: Alignment.center,
+                        child: SizedBox(
+                          width: double.infinity,
+                          height: 1,
+                          child: ColoredBox(color: c.borderSubtle),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
-          child: Text(str,
-              key: ValueKey(str),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: accent, fontSize: AppSize.fs4xl, fontWeight: AppFont.bold, fontFeatures: const [FontFeature.tabularFigures()])),
-        ),
+          Text(label, style: TextStyle(color: c.textMuted, fontSize: 12)),
+        ],
       ),
-      const SizedBox(height: 8),
-      Text(label, style: TextStyle(color: c.textMuted, fontSize: AppSize.fsXs)),
-    ]);
+    );
   }
 }

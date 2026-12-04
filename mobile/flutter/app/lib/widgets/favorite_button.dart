@@ -8,6 +8,8 @@ import '../stores/auth.dart';
 import '../stores/capsule.dart';
 import '../theme/app_theme.dart';
 import '../theme/tokens.dart';
+import 'mobile_shell.dart';
+import '../api/client.dart';
 
 enum FavSize { sm, md }
 
@@ -50,29 +52,25 @@ class _FavoriteButtonState extends ConsumerState<FavoriteButton> {
   Future<void> _toggle() async {
     final user = ref.read(authProvider).user;
     if (user == null) {
-      final yes = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => AlertDialog(
-          content: const Text('登录后才能收藏，前往登录？'),
-          actions: [
-            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('取消')),
-            TextButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('去登录')),
-          ],
-        ),
-      );
-      if (yes == true && mounted) context.go('/login');
+      final current = GoRouterState.of(context).uri.path;
+      final yes = await confirmAction(context, '请先登录', '登录后才能收藏这枚胶囊。', '去登录');
+      if (yes && mounted) context.push(loginLocation(current));
       return;
     }
 
     setState(() => _busy = true);
     try {
-      final newCount = await ref.read(capsuleProvider.notifier).toggleFavorite(widget.capsuleId, _active);
+      final newCount = await ref
+          .read(capsuleProvider.notifier)
+          .toggleFavorite(widget.capsuleId, _active, _count);
       if (!mounted) return;
       setState(() {
         _active = !_active;
         _count = newCount;
       });
       widget.onChange?.call(_active, _count);
+    } on SessionChanged {
+      // 账号切换后的响应由新账号的视图重新加载。
     } catch (_) {
       /* 失败静默，保持原状 */
     } finally {
@@ -88,11 +86,17 @@ class _FavoriteButtonState extends ConsumerState<FavoriteButton> {
     if (widget.size == FavSize.md) {
       return OutlinedButton.icon(
         onPressed: _busy ? null : _toggle,
-        icon: Icon(_active ? Icons.favorite : Icons.favorite_border, size: 18, color: heartColor),
+        icon: Icon(
+          _active ? Icons.favorite : Icons.favorite_border,
+          size: 18,
+          color: heartColor,
+        ),
         label: Text('收藏 · $_count', style: TextStyle(color: c.textPrimary)),
         style: OutlinedButton.styleFrom(
           side: BorderSide(color: c.borderDefault),
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(AppSize.radiusMd)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(c.radiusSm),
+          ),
         ),
       );
     }
@@ -102,11 +106,21 @@ class _FavoriteButtonState extends ConsumerState<FavoriteButton> {
       borderRadius: BorderRadius.circular(999),
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        child: Row(mainAxisSize: MainAxisSize.min, children: [
-          Icon(_active ? Icons.favorite : Icons.favorite_border, size: 15, color: heartColor),
-          const SizedBox(width: 4),
-          Text('$_count', style: TextStyle(color: c.textMuted, fontSize: AppSize.fsSm)),
-        ]),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(
+              _active ? Icons.favorite : Icons.favorite_border,
+              size: 15,
+              color: heartColor,
+            ),
+            const SizedBox(width: 4),
+            Text(
+              '$_count',
+              style: TextStyle(color: c.textMuted, fontSize: AppSize.fsSm),
+            ),
+          ],
+        ),
       ),
     );
   }

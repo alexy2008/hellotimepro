@@ -1,46 +1,45 @@
-# HelloTime Pro · Flutter 移动端（iOS / Android）
+# HelloTime Pro · Flutter 移动端 2.0
 
-> **2026-11-28 工程迁入**：Flutter 工程已从 `desktop/flutter` 迁到本目录的 [`app/`](app)（旧的 Flutter 桌面端已废弃；新的 Flutter 桌面端按 `docs/06-desktop-native.md` 单独建在 `desktop/flutter`，不与本工程共用）。下文「一码多端」描述的是迁移前的形态，保留作历史记录；现在 `run` / `build` 直接 cd 到 `./app`，`lib/` 里的宽屏分支仍在但不再有桌面运行目标。
+Flutter、Dart 与 Riverpod 实现的 iOS／Android 移动应用。两套主题的页面结构与动效以当前 iOS 原生版为基准，业务按 2.0 API 契约及 RN 移动端功能清单实现。[iOS 原生版](../ios/README.md) · [移动端功能清单](../react-native/README.md) · [OpenAPI](../../spec/api/openapi.yaml)
 
-M5 移动客户端之一。**核心命题：一码多端。**
+## 启动
 
-本端与 [`desktop/flutter`](app) 是**同一份工程**（代码不复制）——本目录只提供移动运行入口（`run`/`build`）与文档，
-Dart 代码物理位于 `../../desktop/flutter/lib/`。桌面跑 `flutter run -d macos`，移动跑 `flutter run -d <iPhone/Android>`，
-共享**同一 `lib/`**，仅靠 `MediaQuery` 宽窄断点分出两套 IA：
-
-| | 宽屏（桌面） | 窄屏（手机） |
-|---|---|---|
-| 外壳 | 顶部 `AppHeader`（品牌+nav+主题+用户菜单）+ Footer | `MobileShell`：精简顶部 bar + 底部 `NavigationBar`（广场/开启/创建/我的） |
-| 广场 | 多列网格 + 大 hero | 单列 + 紧凑 hero |
-| 「我的」 | 左侧栏导航 | 内容顶部横向分段 + 登出 |
-
-断点 `kWideBreakpoint = 740`（`lib/widgets/mobile_shell.dart`）：手机竖屏走移动、常规桌面窗口与 iPad 竖屏走桌面。
-
-## 运行
+在仓库根目录运行以下命令。iOS 优先使用已启动的 iPhone 模拟器。Android 默认使用 `HelloTimePro` AVD。
 
 ```bash
-./scripts/hello start flutter-mobile     # = flutter run -d iPhone 模拟器（port:None → status 显示 native）
+./scripts/hello start flutter-mobile
+TARGET=android ./scripts/hello start flutter-mobile
 ./scripts/hello stop flutter-mobile
-# 或直接：
-cd mobile/flutter && ./run               # 默认 iPhone 17 Pro Max；IOS_SIM="iPhone 16" ./run 指定机型
-./build                                   # flutter analyze + build ios --simulator（iOS 编译校验）
 ```
 
-后端默认 `http://127.0.0.1:9080`（`BACKEND_PROXY` 覆盖，经 `--dart-define=API_BASE` 注入）。
+管理器一次跟踪一个 `flutter-mobile` 进程。切换启动平台前先停止当前启动记录。可通过 `IOS_SIM` 传入设备名称或 UUID，通过 `ANDROID_AVD` 指定 Android 模拟器。
 
-## 平台状态
+Android 启动脚本发现 Flutter 1.x 或已安装的独立 2.0 包时，会启动「HelloTime Flutter 2.0」，保留两份应用数据。也可以在本目录直接启动 Android，便于同时保留管理器中的 iOS 会话。
 
-- **iOS**：✅ 已验证（编译 + 模拟器 + 后端日志，2026-07-01）。Xcode + CocoaPods 就绪。
-- **Android**：✅ 已验证（`flutter build apk` + 模拟器运行 + 后端日志偏移法确认 plaza/avatars 200，2026-07-05）。
-  `TARGET=android ./run` / `TARGET=android ./build`。
+```bash
+TARGET=android ./run
+```
 
-## 平台适配要点
+在本目录运行 `./test`、`./build` 或 `TARGET=android ./build`。API 默认使用宿主机 9080 端口。用 `BACKEND_PROXY` 与 `WEB_BASE_URL` 分别指定后端和分享地址。[技术指南](TECHNICAL_GUIDE.md)
 
-- **iOS ATS**：`ios/Runner/Info.plist` 开 `NSAppTransportSecurity` 本地明文例外，否则 Dart http 到 `http://127.0.0.1:9080` 被拦、后端零日志（同 mobile/ios）。
-- **Android 双坑**（同 mobile/android）：模拟器里 `127.0.0.1` 是模拟器自身 → 后端走 **`10.0.2.2:9080`**（run/build 自动注入）；Android 9+ 拦明文 HTTP → `android/app/src/main/res/xml/network_security_config.xml` 放行。
-- **⚠️ 全局 `~/.gradle/init.gradle`（镜像注入 allprojects.repositories）与 Flutter+Gradle 9 严格仓库模式冲突**（[flutter#174035](https://github.com/flutter/flutter/issues/174035)）——`TARGET=android` 的 run/build 会在构建期自动临时挪开、退出还原。
-- **SVG 头像**：`flutter_svg` 渲染后端 SVG；含 `<filter>` 的图标会打印 `unhandled element <filter/>` 警告，良性（忽略滤镜，图形仍渲染）。
+## 与 iOS 对齐的功能
 
-## 与 desktop/flutter 的关系
+| 页面 | 行为 |
+|---|---|
+| 外观 | 时笺、琥珀各有浅色与深色，独立持久化。时笺悬浮底栏使用方角外框，琥珀使用圆角外框。切换保留页面、筛选、输码及表单。 |
+| 广场 | 就地输码、精选、三种统计、两种排序、状态筛选、搜索、分页及失败重试。火漆信封和启封章对应时笺；琥珀用按码配色的舱体、渐变筛选、圆角搜索与发光进度。 |
+| 开启与详情 | 四四分组，支持小写转换、删除和整码粘贴。到期或回到前台后向服务端复核。时笺数字过渡、裂蜡启封；琥珀翻页数字、摇动开舱。收到已开启状态后才显示正文。 |
+| 创建 | 时笺用时间标尺与日历，琥珀用十年星轨、日历和可拖动时钟。手动编辑中止 AI 写入，草稿按账号保存。封存后展示装信压印或合舱，可复制胶囊码及分享链接。 |
+| 收藏与账号 | 匿名创建或收藏先确认，登录／注册后回跳。注册与资料共用 v2 头像，时笺为票齿方形，琥珀为渐变圆形。个人页含六项统计，支持私有收藏、加载更多、确认删除、取消收藏、修改密码与重新登录。 |
+| 关于 | 显示 Flutter 移动端技术栈、后端 API 版本及当前数据库，连接失败可重试。 |
 
-同一 Riverpod stores / go_router 路由树 / APIClient / 设计令牌（codegen）。**路由树未因移动端重构**——移动 IA 完全由外壳层（`MainLayout`/`MeLayout`/`MobileShell`）的响应式分支实现，桌面零改动。逻辑层深度导读见 [`desktop/flutter/TECHNICAL_GUIDE.md`](app/TECHNICAL_GUIDE.md)；本端一码多端实现见 [`TECHNICAL_GUIDE.md`](TECHNICAL_GUIDE.md)。
+## 2.0 验证记录 · 2026-12-03
+
+| 验证环境 | 实测结果 |
+|---|---|
+| 本地工具链 | Flutter 静态分析通过。单测与 Widget 测试 8/8。iOS 模拟器和 Android 调试包构建通过，2.0 令牌一致性检查通过。 |
+| iPhone 17 Pro · iOS 26.3 · SQLite | 换肤保留半截胶囊码，补齐后进入封存详情；换肤保留注册和创建输入，注册后回到创建。验证琥珀表盘、私有封存与复制回执。实测时笺到期前隐藏正文、到期启封后显示正文。用 iOS 收藏 Android 创建的未公开胶囊，进入个人统计与收藏列表并取消收藏。 |
+| HelloTimePro · Android 16 · SQLite | 四种外观、登录确认可取消、v2 头像注册和创建回跳。验证时笺标尺、私有封存、复制码与链接，以及琥珀实际到期、开舱和正文出现。作者删除后旧码返回 404。 |
+| 默认 PostgreSQL | 两端均通过默认地址访问广场，关于页显示 API 2.0.0 及 PostgreSQL。 |
+
+注册与封存联调使用独立 SQLite 测试库，AI 推荐由本地模拟模型提供。真机、真实模型和完整双库场景矩阵待复验。

@@ -1,17 +1,10 @@
-// 广场工具栏：排序（热门/最新）+ 过滤（全部/已开/未开）分段控件 + 300ms 防抖搜索。
-// = React PlazaToolbar.tsx。
-import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
-
 import '../stores/plaza.dart';
 import '../theme/app_theme.dart';
 import '../theme/components.dart';
-import '../theme/tokens.dart';
 import 'mobile_shell.dart';
-
-const _sorts = [('hot', '🔥 热门'), ('new', '✨ 最新')];
-const _filters = [('all', '全部'), ('opened', '已开启'), ('unopened', '未开启')];
 
 class PlazaToolbar extends ConsumerStatefulWidget {
   const PlazaToolbar({super.key});
@@ -20,107 +13,99 @@ class PlazaToolbar extends ConsumerStatefulWidget {
 }
 
 class _PlazaToolbarState extends ConsumerState<PlazaToolbar> {
-  late final TextEditingController _ctrl;
-  Timer? _debounce;
-
-  @override
-  void initState() {
-    super.initState();
-    _ctrl = TextEditingController(text: ref.read(plazaProvider).q);
-  }
+  late final _ctrl = TextEditingController(text: ref.read(plazaProvider).q);
 
   @override
   void dispose() {
-    _debounce?.cancel();
     _ctrl.dispose();
     super.dispose();
   }
 
-  void _onSearch(String v) {
-    _debounce?.cancel();
-    _debounce = Timer(const Duration(milliseconds: 300), () {
-      if (v != ref.read(plazaProvider).q) ref.read(plazaProvider.notifier).setQ(v);
-    });
-  }
-
   @override
   Widget build(BuildContext context) {
-    final st = ref.watch(plazaProvider);
-    final narrow = MediaQuery.sizeOf(context).width < kWideBreakpoint;
-    final sortSeg = _seg(context, _sorts, st.sort, (k) => ref.read(plazaProvider.notifier).setSort(k));
-    final filterSeg = _seg(context, _filters, st.filter, (k) => ref.read(plazaProvider.notifier).setFilter(k));
-
-    if (narrow) {
-      // 竖排：排序+过滤（横向可滚防挤）/ 全宽搜索。= mobile/ios PlazaView 工具栏。
-      return Padding(
-        padding: const EdgeInsets.only(bottom: 16),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: [
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(children: [sortSeg, const SizedBox(width: 12), filterSeg]),
-          ),
-          const SizedBox(height: 12),
-          _search(context),
-        ]),
-      );
-    }
-
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 24),
-      child: Wrap(
-        spacing: 16,
-        runSpacing: 12,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        alignment: WrapAlignment.spaceBetween,
-        children: [
-          Wrap(spacing: 16, runSpacing: 12, crossAxisAlignment: WrapCrossAlignment.center, children: [sortSeg, filterSeg]),
-          SizedBox(width: 240, child: _search(context)),
-        ],
-      ),
-    );
-  }
-
-  Widget _search(BuildContext context) {
+    final s = ref.watch(plazaProvider);
+    final notifier = ref.read(plazaProvider.notifier);
     final c = context.colors;
-    return TextField(
-      controller: _ctrl,
-      onChanged: _onSearch,
-      maxLength: 50,
-      style: TextStyle(color: c.textPrimary, fontSize: AppSize.fsSm),
-      decoration: htInputDecoration(context, hint: '搜索标题或昵称…').copyWith(
-        counterText: '',
-        prefixIcon: Icon(Icons.search, size: 18, color: c.textMuted),
-      ),
+    final paper = context.paper;
+    final pill = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(40),
+      borderSide: BorderSide(color: c.borderDefault),
     );
-  }
-
-  Widget _seg(BuildContext context, List<(String, String)> opts, String active, void Function(String) onTap) {
-    final c = context.colors;
-    return Container(
-      padding: const EdgeInsets.all(4),
-      decoration: BoxDecoration(color: c.surface2, borderRadius: BorderRadius.circular(999)),
-      child: Row(mainAxisSize: MainAxisSize.min, children: [
-        for (final o in opts)
-          GestureDetector(
-            onTap: () => onTap(o.$1),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 150),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
-              decoration: BoxDecoration(
-                color: o.$1 == active ? c.signalPrimary : Colors.transparent,
-                borderRadius: BorderRadius.circular(999),
-                boxShadow: o.$1 == active
-                    ? [BoxShadow(color: c.signalPrimary.withValues(alpha: 0.45), blurRadius: 12)]
-                    : null,
+    final search = htInputDecoration(
+      context,
+      hint: '搜索标题或昵称…',
+      suffix: !paper && s.q.isNotEmpty
+          ? IconButton(
+              tooltip: '清空搜索',
+              onPressed: () {
+                _ctrl.clear();
+                notifier.setQ('');
+              },
+              icon: const Icon(Icons.close, size: 18),
+            )
+          : null,
+    );
+    Widget label(String v) =>
+        Text(v, style: TextStyle(color: c.textMuted, fontSize: 12));
+    final fields = Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      spacing: 7,
+      children: [
+        label('排序'),
+        SkinSegments(
+          choices: const [('new', '最新'), ('hot', '热门')],
+          selected: s.sort,
+          tag: 'sort-option',
+          onSelect: notifier.setSort,
+        ),
+        label('状态'),
+        SkinSegments(
+          choices: [
+            for (final (key, label) in const [
+              ('all', '全部'),
+              ('unopened', '封存中'),
+              ('opened', '已开启'),
+            ])
+              (
+                key,
+                s.stats?.counts[key] == null
+                    ? label
+                    : '$label ${s.stats!.counts[key]}',
               ),
-              child: Text(o.$2,
-                  style: TextStyle(
-                      color: o.$1 == active ? c.signalOn : c.textSecondary,
-                      fontSize: AppSize.fsSm,
-                      fontWeight: o.$1 == active ? AppFont.semibold : AppFont.regular)),
-            ),
+          ],
+          selected: s.filter,
+          tag: 'filter-option',
+          onSelect: notifier.setFilter,
+        ),
+        Semantics(
+          identifier: 'plaza-search',
+          child: TextField(
+            key: const ValueKey('plaza-search'),
+            controller: _ctrl,
+            autocorrect: false,
+            onChanged: notifier.setQ,
+            textInputAction: TextInputAction.search,
+            inputFormatters: [
+              TextInputFormatter.withFunction(
+                (old, next) => next.text.runes.length <= 50 ? next : old,
+              ),
+            ],
+            decoration: paper
+                ? search
+                : search.copyWith(
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    border: pill,
+                    enabledBorder: pill,
+                    focusedBorder: pill.copyWith(
+                      borderSide: BorderSide(color: c.signalPrimary),
+                    ),
+                  ),
           ),
-      ]),
+        ),
+      ],
     );
+    return paper
+        ? fields
+        : MobileCard(padding: const EdgeInsets.all(12), child: fields);
   }
 }

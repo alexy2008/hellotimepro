@@ -1,116 +1,178 @@
-// 我创建的 + 我收藏的：分页 / 删除 / 收藏切换（= React stores/capsule.ts）。
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../api/client.dart';
 import '../models/models.dart';
-import 'plaza.dart';
+import 'auth.dart';
 import 'providers.dart';
 
-const _pageSize = 15;
+const _pageSize = 20;
+final capsuleRevisionProvider = NotifierProvider<CapsuleRevision, int>(
+  CapsuleRevision.new,
+);
+
+class CapsuleRevision extends Notifier<int> {
+  @override
+  int build() => 0;
+  void changed() => state++;
+}
 
 class ListSlice {
-  final List<CapsuleListItem> items;
-  final Pagination? pagination;
-  final int page;
-  final bool loading;
-  final String? error;
   const ListSlice({
     this.items = const [],
-    this.pagination,
-    this.page = 1,
+    this.total = 0,
+    this.loaded = 0,
     this.loading = false,
     this.error,
   });
-
-  ListSlice copyWith({
-    List<CapsuleListItem>? items,
-    Pagination? pagination,
-    int? page,
-    bool? loading,
-    String? error,
-    bool clearError = false,
-  }) =>
-      ListSlice(
-        items: items ?? this.items,
-        pagination: pagination ?? this.pagination,
-        page: page ?? this.page,
-        loading: loading ?? this.loading,
-        error: clearError ? null : (error ?? this.error),
-      );
+  final List<CapsuleListItem> items;
+  final int total, loaded;
+  final bool loading;
+  final String? error;
 }
 
+final myStatsProvider = FutureProvider.autoDispose<MyStats>((ref) {
+  ref.watch(authProvider.select((s) => s.revision));
+  ref.watch(capsuleRevisionProvider);
+  return ref.read(apiClientProvider).myStats();
+});
+
 class CapsuleListState {
-  final ListSlice mine;
-  final ListSlice favorites;
-  const CapsuleListState({this.mine = const ListSlice(), this.favorites = const ListSlice()});
-  CapsuleListState copyWith({ListSlice? mine, ListSlice? favorites}) =>
-      CapsuleListState(mine: mine ?? this.mine, favorites: favorites ?? this.favorites);
+  const CapsuleListState({
+    this.mine = const ListSlice(),
+    this.favorites = const ListSlice(),
+  });
+  final ListSlice mine, favorites;
 }
 
 class CapsuleNotifier extends Notifier<CapsuleListState> {
-  int _mineSeq = 0;
-  int _favSeq = 0;
+  int _mineSeq = 0, _favSeq = 0;
+  final Set<String> _favoriteBusy = {};
 
   @override
-  CapsuleListState build() => const CapsuleListState();
-
-  Future<void> fetchMine([int? page]) async {
-    final p = page ?? state.mine.page;
-    final myId = ++_mineSeq;
-    state = state.copyWith(mine: state.mine.copyWith(page: p, loading: true, clearError: true));
-    try {
-      final data = await ref.read(apiClientProvider).myCapsules(page: p, pageSize: _pageSize);
-      if (myId != _mineSeq) return;
-      state = state.copyWith(mine: state.mine.copyWith(items: data.items, pagination: data.pagination, loading: false));
-    } catch (e) {
-      if (myId != _mineSeq) return;
-      state = state.copyWith(mine: state.mine.copyWith(loading: false, error: e.toString()));
-    }
+  CapsuleListState build() {
+    ref.listen(authProvider.select((v) => v.revision), (_, _) {
+      _mineSeq++;
+      _favSeq++;
+      _favoriteBusy.clear();
+      state = const CapsuleListState();
+    });
+    return const CapsuleListState();
   }
 
-  Future<void> fetchFavorites([int? page]) async {
-    final p = page ?? state.favorites.page;
-    final myId = ++_favSeq;
-    state = state.copyWith(favorites: state.favorites.copyWith(page: p, loading: true, clearError: true));
+  void _set(bool favorites, ListSlice slice) => state = favorites
+      ? CapsuleListState(mine: state.mine, favorites: slice)
+      : CapsuleListState(mine: slice, favorites: state.favorites);
+
+  Future<void> fetchList(bool favorites, {bool more = false}) async {
+    final old = favorites ? state.favorites : state.mine;
+    final id = favorites ? ++_favSeq : ++_mineSeq;
+    final api = ref.read(apiClientProvider);
+    final target = (old.loaded == 0 ? 1 : old.loaded) + (more ? 1 : 0);
+    _set(
+      favorites,
+      ListSlice(
+        items: old.items,
+        total: old.total,
+        loaded: old.loaded,
+        loading: true,
+      ),
+    );
+    bool current() => id == (favorites ? _favSeq : _mineSeq);
+    Future<PaginatedCapsules> fetch(int page) => favorites
+        ? api.myFavorites(page: page, pageSize: _pageSize)
+        : api.myCapsules(page: page, pageSize: _pageSize);
     try {
-      final data = await ref.read(apiClientProvider).myFavorites(page: p, pageSize: _pageSize);
-      if (myId != _favSeq) return;
-      state = state.copyWith(
-          favorites: state.favorites.copyWith(items: data.items, pagination: data.pagination, loading: false));
-    } catch (e) {
-      if (myId != _favSeq) return;
-      state = state.copyWith(favorites: state.favorites.copyWith(loading: false, error: e.toString()));
+      final first = await fetch(1);
+      final limit = target.clamp(
+        1,
+        first.pagination.totalPages.clamp(1, target),
+      );
+      final items = {for (final item in first.items) item.id: item};
+      for (var page = 2; page <= limit; page++) {
+        if (!current()) return;
+        for (final item in (await fetch(page)).items) {
+          items[item.id] = item;
+        }
+      }
+      if (current()) {
+        _set(
+          favorites,
+          ListSlice(
+            items: items.values.toList(),
+            total: first.pagination.total,
+            loaded: limit,
+          ),
+        );
+      }
+    } catch (_) {
+      if (current()) {
+        _set(
+          favorites,
+          ListSlice(
+            items: old.items,
+            total: old.total,
+            loaded: old.loaded,
+            error: '加载失败，请重试。',
+          ),
+        );
+      }
     }
   }
 
   Future<void> deleteCapsule(String id) async {
     await ref.read(apiClientProvider).deleteMyCapsule(id);
-    state = state.copyWith(mine: state.mine.copyWith(items: state.mine.items.where((c) => c.id != id).toList()));
-  }
-
-  /// 切换收藏，返回最新收藏数；同步广场列表的收藏态。
-  Future<int> toggleFavorite(String capsuleId, bool favoritedByMe) async {
-    final api = ref.read(apiClientProvider);
-    final plaza = ref.read(plazaProvider.notifier);
-    if (favoritedByMe) {
-      await api.unfavorite(capsuleId);
-      state = state.copyWith(
-          favorites: state.favorites.copyWith(items: state.favorites.items.where((c) => c.id != capsuleId).toList()));
-      final matches = ref.read(plazaProvider).items.where((i) => i.id == capsuleId);
-      final cur = matches.isEmpty ? null : matches.first;
-      final newCount = ((cur?.favoriteCount ?? 1) - 1).clamp(0, 1 << 30);
-      plaza.patchFavorited(capsuleId, false, newCount);
-      return newCount;
-    } else {
-      final result = await api.favorite(capsuleId);
-      plaza.patchFavorited(capsuleId, true, result.favoriteCount);
-      return result.favoriteCount;
+    for (final favorites in [false, true]) {
+      final slice = favorites ? state.favorites : state.mine;
+      if (slice.items.any((item) => item.id == id)) {
+        _set(
+          favorites,
+          ListSlice(
+            items: slice.items.where((item) => item.id != id).toList(),
+            total: slice.total - 1,
+            loaded: slice.loaded,
+          ),
+        );
+      }
+      if (slice.loaded > 0) fetchList(favorites);
     }
+    ref.read(capsuleRevisionProvider.notifier).changed();
   }
 
-  void reset() {
-    _mineSeq++;
-    _favSeq++;
-    state = const CapsuleListState();
+  Future<int> toggleFavorite(String id, bool active, int count) async {
+    final revision = ref.read(authProvider).revision;
+    final key = '$revision/$id';
+    if (!_favoriteBusy.add(key)) throw StateError('收藏正在更新');
+    final api = ref.read(apiClientProvider);
+    try {
+      int result;
+      if (active) {
+        await api.unfavorite(id);
+        result = count > 0 ? count - 1 : 0;
+        final old = state.favorites;
+        if (old.items.any((item) => item.id == id)) {
+          _set(
+            true,
+            ListSlice(
+              items: old.items.where((item) => item.id != id).toList(),
+              total: old.total - 1,
+              loaded: old.loaded,
+            ),
+          );
+        }
+      } else {
+        result = (await api.favorite(id)).favoriteCount;
+      }
+      if (revision != ref.read(authProvider).revision) {
+        throw const SessionChanged();
+      }
+      if (state.favorites.loaded > 0) fetchList(true);
+      ref.read(capsuleRevisionProvider.notifier).changed();
+      return result;
+    } finally {
+      _favoriteBusy.remove(key);
+    }
   }
 }
 
-final capsuleProvider = NotifierProvider<CapsuleNotifier, CapsuleListState>(CapsuleNotifier.new);
+final capsuleProvider = NotifierProvider<CapsuleNotifier, CapsuleListState>(
+  CapsuleNotifier.new,
+);

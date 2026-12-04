@@ -25,7 +25,14 @@ DateTime? parseIso(String iso) => DateTime.tryParse(iso)?.toLocal();
 Countdown countdownToIso(String iso, [DateTime? now]) {
   final target = DateTime.tryParse(iso);
   if (target == null) {
-    return const Countdown(expired: true, totalSeconds: 0, days: 0, hours: 0, minutes: 0, seconds: 0);
+    return const Countdown(
+      expired: true,
+      totalSeconds: 0,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+    );
   }
   return countdownTo(target, now);
 }
@@ -80,3 +87,63 @@ String formatDistance(DateTime target, [DateTime? now]) {
 /// "2026年6月21日 14:30" 触发按钮展示（非零填充月/日，贴近 React formatDisplay）。
 String formatDisplay(DateTime d) =>
     '${d.year}年${d.month}月${d.day}日 ${pad2(d.hour)}:${pad2(d.minute)}';
+
+DateTime latestOpening(DateTime now) {
+  final utc = now.toUtc();
+  final year = utc.year + 10;
+  final day = utc.day.clamp(1, DateTime.utc(year, utc.month + 1, 0).day);
+  return DateTime.utc(
+    year,
+    utc.month,
+    day,
+    utc.hour,
+    utc.minute,
+    utc.second,
+    utc.millisecond,
+    utc.microsecond,
+  );
+}
+
+bool validOpening(DateTime value, DateTime now) =>
+    value.isAfter(now.add(const Duration(seconds: 60))) &&
+    !value.isAfter(latestOpening(now));
+
+DateTime clampOpening(DateTime value, [DateTime? now]) {
+  final current = now ?? DateTime.now();
+  final min = current.add(const Duration(seconds: 75));
+  final max = latestOpening(current).subtract(const Duration(minutes: 1));
+  return (value.isBefore(min)
+          ? min
+          : value.isAfter(max)
+          ? max
+          : value)
+      .toLocal();
+}
+
+String limitScalars(String value, int limit) =>
+    String.fromCharCodes(value.runes.take(limit));
+String normalizeCapsuleCode(String value) =>
+    value.replaceAll(RegExp('[^a-zA-Z0-9]'), '').toUpperCase().substringSafe(8);
+
+extension on String {
+  String substringSafe(int limit) =>
+      length > limit ? substring(0, limit) : this;
+}
+
+bool validNickname(String value) =>
+    value.runes.length >= 2 &&
+    value.runes.length <= 20 &&
+    RegExp(r'^[\p{L}\p{N}_-]+$', unicode: true).hasMatch(value);
+
+const _webBase = String.fromEnvironment(
+  'WEB_BASE_URL',
+  defaultValue: 'http://localhost:7173',
+);
+String capsuleShareUrl(String code) =>
+    '${_webBase.replaceFirst(RegExp(r'/+$'), '')}/capsules/$code';
+
+bool validNewPassword(String value) =>
+    value.runes.length >= 8 &&
+    value.runes.length <= 128 &&
+    RegExp('[a-zA-Z]').hasMatch(value) &&
+    RegExp('[0-9]').hasMatch(value);

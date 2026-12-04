@@ -1,87 +1,36 @@
-# HelloTime Pro Flutter 移动端技术手册 —— 一码多端如何落地
+# Flutter 移动端技术指南
 
-> **2026-11-28 工程迁入**：Flutter 工程已从 `desktop/flutter` 迁到本目录的 [`app/`](app)（旧的 Flutter 桌面端已废弃；新的 Flutter 桌面端按 `docs/06-desktop-native.md` 单独建在 `desktop/flutter`，不与本工程共用）。下文「一码多端」描述的是迁移前的形态，保留作历史记录；现在 `run` / `build` 直接 cd 到 `./app`，`lib/` 里的宽屏分支仍在但不再有桌面运行目标。
+移动工程位于本目录的 `app/`。运行依赖 Flutter 3.44、Dart 3.12、Node.js，以及对应的 Xcode 或 JDK 21 与 Android SDK。默认 Flutter SDK 位于 `~/development/flutter`，Android SDK 可通过 `ANDROID_HOME` 指定。
 
-本文面向想了解 **Flutter「一份代码，桌面 + 移动双投影」** 如何工程化的读者。读完你应能回答：
+## 启动与构建
 
-- `desktop/flutter` 与 `mobile/flutter` 到底是不是同一份代码，怎么做到不复制。
-- 同一批页面，怎么在宽屏渲染桌面 IA、窄屏渲染移动 IA，且**桌面零回归**。
-- 加 iOS/Android 目标要动哪些平台文件、踩哪些坑。
+启动入口由仓库开发管理器调用。可用 `IOS_SIM` 指定 iOS 模拟器或用 `TARGET=android ANDROID_AVD=HelloTimePro` 启动 Android。iOS 模拟器构建按宿主架构设置 `FLUTTER_XCODE_ARCHS`。模拟器目标使用 iOS 15 部署下限以适配当前 Xcode SDK。Android 构建可在本工程的忽略目录隔离用户级 Gradle 初始化配置，复用 SDK 和 Gradle 依赖缓存。
 
-> 逻辑层（Riverpod stores / APIClient / go_router 路由树 / 令牌 codegen）的深度导读见
-> [`app/TECHNICAL_GUIDE.md`](app/TECHNICAL_GUIDE.md)——本端**就是同一份**，本文只讲移动差异。
-
-## 1. 「同源」的物理形态
-
-物理工程唯一，位于 `desktop/flutter`。`mobile/flutter` 是**独立的移动入口目录**，只含：
-
-```text
-mobile/flutter/
-├── run       # cd ../../desktop/flutter && flutter run -d <iPhone 模拟器>
-├── build     # cd ../../desktop/flutter && flutter build ios --simulator
-├── README.md
-└── TECHNICAL_GUIDE.md（本文）
-```
-
-`hello` 里 `flutter`（desktop 类目，`./run` = `flutter run -d macos`）与 `flutter-mobile`（mobile 类目，`./run` = 跑 iOS）
-是**同一工程的两个运行目标**，`lib/` 不复制。这就是 roadmap 说的「软链或目录指针」——这里用「入口目录 + 相对 cd 指向工程」实现，比整目录软链更可控（避免 `./run` 被解析成桌面启动）。
-
-## 2. 宽窄分支：一批页面，两套 IA
-
-关键只有一个常量和三个外壳文件（都在 `desktop/flutter/lib/widgets/`）：
-
-```dart
-// mobile_shell.dart
-const double kWideBreakpoint = 740;   // >= 桌面外壳，否则移动外壳
-```
-
-- **`MainLayout`**：`width < kWideBreakpoint` → `MobileShell(child)`；否则 = 现状（顶部 `AppHeader` + 滚动 + `AppFooter`）。
-- **`MeLayout`**：窄屏 → `MobileShell(subHeader: 分段头, child)`（侧栏导航降级为内容顶部横向分段 + 登出）；否则 = 现状（左侧栏）。
-- **`MobileShell`**（新增）：`Scaffold` + 精简 `AppBar`（品牌 / 主题切换 / 关于）+ 底部 `NavigationBar`（广场·开启·创建·我的，`context.go` 切路由）。受保护 tab 未登录点击，由既有 go_router `redirect` 自动跳登录——**与桌面同一套守卫**。
-
-**go_router 路由树完全没动**——移动 IA 全部由外壳层的 `MediaQuery` 分支实现，所以桌面行为零回归。这是本端的核心设计：不为移动重构路由，只在「外壳」这一层做响应式投影。
-
-页面级响应式（同样按 `kWideBreakpoint` 分支）：
-
-- `CapsuleGrid`：本就 `LayoutBuilder` 响应式（宽 3 / 中 2 / 窄 1 列），移动端自动单列，未改。
-- `plaza_page` hero：窄屏缩小标题字号（`fs5xl`→`fs3xl`）、padding、紫光半径，防溢出。
-- `PlazaToolbar`：窄屏竖排（排序+过滤横向可滚 / 全宽搜索），对齐 mobile/ios、react-native。
-- `Container2`（居中容器）：窄屏统一收紧边距，一处改惠及所有页。
-
-## 3. 加 iOS/Android 目标
+宿主 API 默认走端口 9080。iOS 使用 `127.0.0.1`，Android 模拟器使用 `10.0.2.2`。为接收者配置可访问的 `WEB_BASE_URL` 后，复制分享链接会指向 Web 的 `/capsules/<code>`。可用独立 FastAPI 端口联调，随后在「关于」检查实际后端与数据库。
 
 ```bash
-flutter create --platforms=ios,android --org pro.hellotime --project-name hellotime_flutter .
+./test
+./build
+TARGET=android ./build
+TARGET=android BACKEND_PROXY=http://10.0.2.2:29130 HELLO_FLUTTER_APP_SUFFIX=.qa ./build
 ```
 
-只补 `ios/` `android/` 平台脚手架，**不动 `lib/`**（bundle 与 macOS 一致：`pro.hellotime.hellotimeFlutter`）。坑：
+Android 的调试 APK 位于 `app/build/app/outputs/flutter-apk/`，末条命令使用独立应用 ID 存放验收用账号和草稿。iOS 模拟器产物位于 `app/build/ios/iphonesimulator/Runner.app`。
 
-- **iOS ATS**：`ios/Runner/Info.plist` 加 `NSAppTransportSecurity` 本地明文例外，否则 Dart http 到 `:9080` 被静默拦、后端零日志（iOS 版「沙箱拦网」，同 mobile/ios、desktop/flutter 的 macOS network.client）。
-- **SVG `<filter>`**：`flutter_svg` 不支持滤镜元素，渲染头像时打印 `unhandled element <filter/>`，良性（图形仍出，仅忽略滤镜）。
-- **Android**（2026-07-05 已验证）：代码层无移动分支之外的额外工作（同一 `lib/`），坑全在工具链：
-  - **全局 `~/.gradle/init.gradle` 镜像注入与 Flutter+Gradle 9 严格仓库模式冲突**（flutter/flutter#174035）→ `run`/`build` 构建期把它临时挪到 `init.gradle.htpro-bak`、退出时还原；发现残留备份（上次中断未还原）时中止交人工处理，不静默覆盖。
-  - **宿主后端走 `10.0.2.2`**（模拟器里 127.0.0.1 是模拟器自身）：`--dart-define=API_BASE` 注入 + `android/.../network_security_config.xml` 放行 cleartext（Android 版「沙箱拦网」）。
-  - NDK / build-tools 直连下载屡截断 → 预装（`sdkmanager` + curl 断点续传）。
+## 状态与视图
 
-## 4. 运行与验证（无 computer-use）
+- `stores/theme.dart` 从 Preferences 恢复外观。皮肤由 2.0 生成器提供语义色与圆角，屏幕用同一导航与页面状态。生成器读取 `spec/tokens/skins.json` 和 v2 头像目录。
+- `router.dart` 使用 `StatefulShellRoute.indexedStack` 保持四个标签栈。点击当前标签回到该标签的根页。直接访问受保护页时携带回跳地址。匿名主动创建和收藏通过确认框进入账号页。
+- `api/client.dart` 统一解包、超时、会话单飞刷新和旧会话响应隔离。SharedPreferences 在首帧前加载，受保护请求需要令牌时再刷新。
+- `stores/plaza.dart` 按查询合并广场列表与统计、防抖并丢弃旧响应。统计中的最近开启时间触发重新加载。个人列表保存已加载的页数，变更后重读受影响的页并按 ID 去重。
+- `widgets/capsule_code_input.dart` 用一个 Flutter 文本编辑器承接输入法，展示四四分组的八格。按码命中后向详情传递同会话的数据。详情离页或进入后台暂停观察，回到前台复核，已删除胶囊在 404 停止轮询。
+- 创建页将草稿绑定到当前账号。封存请求进行中切换外观仍只创建一枚，提交成功只清除本次版本。手改标题、正文或时间使旧的 AI 写入失效。
+- `widgets/capsule_artwork.dart` 以 CustomPainter 绘制火漆信封、舱体、信纸和进度尺。琥珀配色与 iOS 同用胶囊码的 FNV-1a 色相及 OKLCH 色阶。系统请求减少动画时，回执和已开启正文直接呈现。
 
-```bash
-cd mobile/flutter && ./build            # iOS：flutter analyze + build ios --simulator
-TARGET=android ./build                  # Android：build apk --debug（注入 10.0.2.2 后端）
-./scripts/hello start flutter-mobile    # flutter run -d iPhone 模拟器（前台附着判活）
-TARGET=android ./run                    # Android 模拟器（AVD 默认 HelloTimePro，自动起）
-```
+## 设备复验
 
-验证靠**编译 + 模拟器 + 后端日志**：`hello start flutter-mobile` 后 fastapi 日志出现
-`GET /api/v1/plaza/capsules?...&pageSize=15 200`、`GET /static/avatars/*.svg 200`、`GET /api/v1/health 200`，
-佐证 Dart http → `:9080` 全链路；`hello stop` 干净停。
-
-- iOS ✅ 已验证（2026-07-01）；Android ✅ 已验证（2026-07-05，apk + 模拟器 + 后端日志偏移法）。
-- 核心旅程 E2E（`integration_test`）：后续。
-
-## 5. 常见改动指南
-
-- **调宽窄阈值**：改 `mobile_shell.dart` 的 `kWideBreakpoint`。
-- **改移动底部 tab**：`MobileShell._tabs`。
-- **加一屏**：加 `lib/pages/` + go_router 路由（桌面移动共用）；若需移动专属外观，在页面内按 `MediaQuery.sizeOf(context).width < kWideBreakpoint` 分支。
-- **令牌**：改 `spec/tokens/tokens.json` 后 `node scripts/gen-tokens-flutter`（桌面移动共享 `lib/theme/tokens.dart`）。
+1. 切换时笺和琥珀的深浅外观，检查返回后的搜索词、输入码及草稿。
+2. 用匿名身份从广场和底栏发起创建。取消后回到原位置，确认并注册后回到创建页。
+3. 分别打开时笺标尺与琥珀表盘，封存测试胶囊，复制码和分享链接。
+4. 通过八位码进入封存详情，观察到期前隐藏正文、到期后播放启封并显示正文。用隔离测试账号收藏，作者删除后复验 404。
+5. 用第二页的胶囊验证个人列表补页与统计刷新。断开测试后端，检查广场及关于页的重试。
