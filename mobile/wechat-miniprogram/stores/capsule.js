@@ -1,118 +1,89 @@
-// ============================================================
-// 胶囊状态：我创建的 + 我收藏的（分页 / 删除 / 收藏切换）。
-// 逐字移植自 mobile/react-native/src/stores/capsule.ts（纯逻辑，TS→JS 零改动）。
-// ============================================================
-
 const { create } = require("../utils/store");
 const { api } = require("../utils/api");
 const { usePlaza } = require("./plaza");
+const { useAuth } = require("./auth");
 
 const PAGE_SIZE = 15;
-
-const emptySlice = () => ({
-  items: [],
-  pagination: null,
-  page: 1,
-  loading: false,
-  error: null,
-});
-
-// 序列号：避免并发请求乱序覆盖结果
-let mineSeq = 0;
-let favSeq = 0;
+const empty = () => ({ items: [], total: 0, pages: 0, loading: false, error: "" });
+const seq = { mine: 0, favorites: 0, stats: 0 };
+const locks = new Map();
 
 const useCapsule = create((set, get) => ({
-  mine: emptySlice(),
-  favorites: emptySlice(),
-
-  fetchMine: async (page) => {
-    const p = page != null ? page : get().mine.page;
-    const myId = ++mineSeq;
-    set((s) => ({ mine: { ...s.mine, page: p, loading: true, error: null } }));
+  mine: empty(), favorites: empty(), stats: null, statsError: false,
+  async load(kind, { append = false, retain = false } = {}) {
+    const current = get()[kind];
+    if (!useAuth.getState().user || (append && (current.loading || current.items.length >= current.total))) return;
+    const id = ++seq[kind];
+    const loadPage = kind === "mine" ? api.myCapsules : api.myFavorites;
+    const first = append ? Math.floor(current.items.length / PAGE_SIZE) + 1 : 1;
+    const last = retain ? Math.max(1, current.pages) : first;
+    set({ [kind]: { ...current, loading: true, error: "" } });
     try {
-      const data = await api.myCapsules(p, PAGE_SIZE);
-      if (myId !== mineSeq) return;
-      set((s) => ({
-        mine: {
-          ...s.mine,
-          items: data.items,
-          pagination: data.pagination,
-          loading: false,
-        },
-      }));
-    } catch (e) {
-      if (myId !== mineSeq) return;
-      set((s) => ({
-        mine: {
-          ...s.mine,
-          loading: false,
-          error: e instanceof Error ? e.message : "加载失败",
-        },
-      }));
+      const items = new Map((append ? current.items : []).map((item) => [item.id, item]));
+      let page = first;
+      let total = 0;
+      for (; page <= last; page++) {
+        const result = await loadPage(page, PAGE_SIZE);
+        if (id !== seq[kind]) return;
+        total = result.pagination.total;
+        result.items.forEach((item) => items.set(item.id, item));
+        if (page >= result.pagination.totalPages || !result.items.length) break;
+      }
+      set({ [kind]: { items: [...items.values()], pages: Math.min(page, last), total, error: "", loading: false } });
+    } catch (error) {
+      if (id === seq[kind]) set((state) => ({ [kind]: { ...state[kind], loading: false, error: error.message } }));
     }
   },
 
-  fetchFavorites: async (page) => {
-    const p = page != null ? page : get().favorites.page;
-    const myId = ++favSeq;
-    set((s) => ({
-      favorites: { ...s.favorites, page: p, loading: true, error: null },
-    }));
+  async refreshStats() {
+    if (!useAuth.getState().user) return;
+    const id = ++seq.stats;
+    set({ statsError: false });
     try {
-      const data = await api.myFavorites(p, PAGE_SIZE);
-      if (myId !== favSeq) return;
-      set((s) => ({
-        favorites: {
-          ...s.favorites,
-          items: data.items,
-          pagination: data.pagination,
-          loading: false,
-        },
-      }));
-    } catch (e) {
-      if (myId !== favSeq) return;
-      set((s) => ({
-        favorites: {
-          ...s.favorites,
-          loading: false,
-          error: e instanceof Error ? e.message : "加载失败",
-        },
-      }));
+      const stats = await api.meStats();
+      if (id === seq.stats) set({ stats });
+    } catch (_) {
+      if (id === seq.stats) set({ stats: null, statsError: true });
     }
   },
 
-  deleteCapsule: async (id) => {
+  async toggle(id, favorited, count) {
+    const epoch = useAuth.getState().epoch;
+    const key = `${epoch}:${id}`;
+    if (locks.has(key)) return null;
+    locks.set(key, true);
+    try {
+      const result = favorited ? await api.unfavorite(id) : await api.favorite(id);
+      if (epoch !== useAuth.getState().epoch) return null;
+      const favoriteCount = favorited ? (count == null ? null : Math.max(0, count - 1)) : result.favoriteCount;
+      usePlaza.getState().patchFavorite(id, !favorited, favoriteCount);
+      const patch = (item) => item.id === id ? { ...item, favoritedByMe: !favorited, favoriteCount: favoriteCount == null ? Math.max(0, item.favoriteCount - 1) : favoriteCount } : item;
+      set(({ mine, favorites }) => ({ mine: { ...mine, items: mine.items.map(patch) }, favorites: { ...favorites, items: favorites.items.map(patch).filter((item) => item.favoritedByMe) } }));
+      if (get().favorites.pages) void get().load("favorites", { retain: true });
+      void get().refreshStats();
+      return { favoritedByMe: !favorited, favoriteCount };
+    } finally {
+      locks.delete(key);
+    }
+  },
+
+  async remove(id) {
     await api.deleteMyCapsule(id);
-    set((s) => ({
-      mine: { ...s.mine, items: s.mine.items.filter((c) => c.id !== id) },
+    set(({ mine, favorites }) => ({
+      mine: { ...mine, items: mine.items.filter((item) => item.id !== id) },
+      favorites: { ...favorites, items: favorites.items.filter((item) => item.id !== id) },
     }));
-  },
-
-  toggleFavorite: async (capsuleId, favoritedByMe) => {
-    if (favoritedByMe) {
-      await api.unfavorite(capsuleId);
-      set((s) => ({
-        favorites: {
-          ...s.favorites,
-          items: s.favorites.items.filter((c) => c.id !== capsuleId),
-        },
-      }));
-      const plazaItem = usePlaza.getState().items.find((i) => i.id === capsuleId);
-      const newCount = Math.max(0, (plazaItem ? plazaItem.favoriteCount : 1) - 1);
-      usePlaza.getState().patchFavorited(capsuleId, false, newCount);
-      return { favoriteCount: newCount };
-    } else {
-      const result = await api.favorite(capsuleId);
-      usePlaza.getState().patchFavorited(capsuleId, true, result.favoriteCount);
-      return { favoriteCount: result.favoriteCount };
-    }
-  },
-
-  reset: () => {
-    mineSeq++;
-    favSeq++;
-    set({ mine: emptySlice(), favorites: emptySlice() });
+    await Promise.all([get().load("mine", { retain: true }), get().load("favorites", { retain: true }), get().refreshStats()]);
   },
 }));
 
+let epoch = useAuth.getState().epoch;
+useAuth.subscribe((session) => {
+  if (epoch === session.epoch) return;
+  epoch = session.epoch;
+  seq.mine++;
+  seq.favorites++;
+  seq.stats++;
+  useCapsule.setState({ mine: empty(), favorites: empty(), stats: null, statsError: false });
+});
 module.exports = { useCapsule };

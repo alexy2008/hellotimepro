@@ -1,46 +1,32 @@
-// 登录：移植自 frontends/react-ts/src/pages/LoginPage.tsx。
-
 const { createPage } = require("../../utils/page");
-const { api, ApiError } = require("../../utils/api");
+const { api } = require("../../utils/api");
 const { useAuth } = require("../../stores/auth");
+const { loginUrl, finishAuth, closeAuth } = require("../../utils/navigation");
 
 createPage({
-  data: { email: "", password: "", busy: false, err: "" },
-
-  onEmail(e) {
-    this.setData({ email: e.detail.value });
+  data: { email: "", password: "", busy: false, error: "" },
+  onLoad(query) {
+    this._target = query.target || "back";
+    if (useAuth.getState().user) finishAuth(this._target);
   },
-  onPassword(e) {
-    this.setData({ password: e.detail.value });
-  },
-
+  email(e) { this.setData({ email: e.detail.value }); },
+  password(e) { this.setData({ password: e.detail.value }); },
   async submit() {
     if (this.data.busy) return;
-    this.setData({ err: "", busy: true });
+    if (!this.data.email.trim() || !this.data.password) return this.setData({ error: "请输入邮箱和密码。" });
+    this.setData({ busy: true, error: "" });
+    const { epoch } = useAuth.getState();
     try {
-      const tokens = await api.login({
-        email: this.data.email.trim(),
-        password: this.data.password,
-      });
+      const tokens = await api.login({ email: this.data.email.trim(), password: this.data.password });
+      if (!this.visible || useAuth.getState().epoch !== epoch) return;
       useAuth.getState().setTokens(tokens);
-      this._leave();
-    } catch (e) {
-      this.setData({ err: e instanceof ApiError ? e.message : "登录失败" });
+      finishAuth(this._target);
+    } catch (error) {
+      if (this.visible) this.setData({ error: error.message });
     } finally {
-      this.setData({ busy: false });
+      if (this.alive) this.setData({ busy: false });
     }
   },
-
-  _leave() {
-    const pages = getCurrentPages();
-    if (pages.length > 1) wx.navigateBack();
-    else wx.switchTab({ url: "/pages/me/index" });
-  },
-
-  goRegister() {
-    wx.redirectTo({ url: "/pages/register/index" });
-  },
-  close() {
-    this._leave();
-  },
+  register() { wx.redirectTo({ url: loginUrl(this._target, true) }); },
+  close: closeAuth,
 });

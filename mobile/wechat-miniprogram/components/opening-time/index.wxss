@@ -1,0 +1,12 @@
+.time-panel { border:1px solid var(--color-border); background:var(--color-surface); border-radius:var(--control-radius); padding:var(--space-3); }
+.time-value { font:700 var(--text-xs) var(--font-mono); color:var(--color-accent-text); }
+.track-paper,.track-amber { padding:2px 0; }
+.track-paper { background:repeating-linear-gradient(90deg,var(--color-border) 0 1px,transparent 1px 10%); border-top:1px solid var(--color-border-strong); border-bottom:1px solid var(--color-border-strong); }
+.track-amber { background:radial-gradient(circle,var(--color-highlight) 1px,transparent 2px) 0 50% / 22px 15px,var(--color-highlight-soft); border:1px solid var(--color-border); border-radius:var(--radius-pill); }
+.time-slider { margin:6px 9px; }
+.clock-face { position:relative; flex:none; width:136px; height:136px; border-radius:50%; background:var(--color-highlight-soft); border:1px solid var(--color-border-strong); }
+.clock-number { position:absolute; transform:translate(-50%,-50%); z-index:2; pointer-events:none; font:var(--text-xs) var(--font-mono); }
+.clock-hand { position:absolute; left:calc(50% - 1px); top:18%; width:2px; height:32%; transform-origin:50% 100%; background:var(--color-highlight); pointer-events:none; }
+.clock-hand::after { content:""; position:absolute; width:6px; height:6px; border-radius:50%; left:-2px; bottom:-3px; background:var(--color-highlight); }
+.clock-on { background:var(--color-accent-soft); color:var(--color-accent-text); }
+.time-picker .btn { display:flex; }

@@ -1,6 +1,8 @@
 {
+  "navigationBarTitleText": "时光胶囊",
   "usingComponents": {
-    "avatar-badge": "../../components/avatar-badge/index"
-  },
-  "navigationBarTitleText": "时光胶囊"
+    "app-header": "/components/app-header/index",
+    "avatar-badge": "/components/avatar-badge/index",
+    "capsule-art": "/components/capsule-art/index"
+  }
 }

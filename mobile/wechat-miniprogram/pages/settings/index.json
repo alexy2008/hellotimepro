@@ -1,6 +1,7 @@
 {
+  "navigationBarTitleText": "账号设置",
   "usingComponents": {
-    "avatar-badge": "../../components/avatar-badge/index"
-  },
-  "navigationBarTitleText": "账号设置"
+    "app-header": "/components/app-header/index",
+    "avatar-badge": "/components/avatar-badge/index"
+  }
 }

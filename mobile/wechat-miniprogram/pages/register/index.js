@@ -1,77 +1,40 @@
-// 注册：移植自 frontends/react-ts/src/pages/RegisterPage.tsx。
-// 邮箱/昵称/密码 + 头像选择（必选）→ 注册成功进入创建。
-
 const { createPage } = require("../../utils/page");
-const { api, ApiError } = require("../../utils/api");
+const { api } = require("../../utils/api");
 const { useAuth } = require("../../stores/auth");
+const { validNickname, validPassword } = require("../../utils/rules");
+const { loginUrl, finishAuth, closeAuth } = require("../../utils/navigation");
+const avatars = require("../../tokens/avatars");
 
 createPage({
-  data: {
-    avatars: [],
-    email: "",
-    nickname: "",
-    password: "",
-    avatarId: null,
-    busy: false,
-    err: "",
+  data: { avatars, avatarId: "", email: "", nickname: "", password: "", busy: false, error: "", nicknameState: "" },
+  onLoad(query) {
+    this._target = query.target || "create";
+    if (useAuth.getState().user) finishAuth(this._target);
   },
-
-  onLoad() {
-    api
-      .avatars()
-      .then((list) => {
-        this.setData({
-          avatars: list,
-          avatarId: list.length > 0 ? list[0].id : null,
-        });
-      })
-      .catch(() =>
-        this.setData({ err: "拉取头像列表失败，请检查后端是否已启动" }),
-      );
-  },
-
-  onEmail(e) {
-    this.setData({ email: e.detail.value });
-  },
-  onNickname(e) {
-    this.setData({ nickname: e.detail.value });
-  },
-  onPassword(e) {
-    this.setData({ password: e.detail.value });
-  },
-  pickAvatar(e) {
-    this.setData({ avatarId: e.currentTarget.dataset.id });
-  },
-
+  email(e) { this.setData({ email: e.detail.value }); },
+  nickname(e) { this.setData({ nickname: e.detail.value, nicknameState: "", error: "" }); },
+  password(e) { this.setData({ password: e.detail.value }); },
+  pickAvatar(e) { this.setData({ avatarId: e.currentTarget.dataset.id }); },
   async submit() {
     if (this.data.busy) return;
-    if (!this.data.avatarId) {
-      this.setData({ err: "请选择一个头像" });
-      return;
-    }
-    this.setData({ err: "", busy: true });
+    const { email, nickname, password, avatarId } = this.data;
+    if (!email.trim()) return this.setData({ error: "请输入邮箱。" });
+    if (!validNickname(nickname.trim())) return this.setData({ nicknameState: "invalid", error: "昵称须为 2–20 个字母、数字、下划线或连字符。" });
+    if (!validPassword(password)) return this.setData({ error: "密码须为 8–128 位，且包含字母和数字。" });
+    if (!avatarId) return this.setData({ error: "请选择一个头像。" });
+    this.setData({ busy: true, error: "", nicknameState: "" });
+    const { epoch } = useAuth.getState();
     try {
-      const tokens = await api.register({
-        email: this.data.email.trim(),
-        password: this.data.password,
-        nickname: this.data.nickname.trim(),
-        avatarId: this.data.avatarId,
-      });
+      const tokens = await api.register({ email: email.trim(), nickname: nickname.trim(), password, avatarId });
+      if (!this.visible || useAuth.getState().epoch !== epoch) return;
       useAuth.getState().setTokens(tokens);
-      wx.switchTab({ url: "/pages/create/index" });
-    } catch (e) {
-      this.setData({ err: e instanceof ApiError ? e.message : "注册失败" });
+      finishAuth(this._target);
+    } catch (error) {
+      if (this.visible) this.setData({ error: error.message, nicknameState: error.errorCode === "CONFLICT" && Array.isArray(error.details) && error.details.some((detail) => detail.field === "nickname") ? "taken" : "" });
     } finally {
-      this.setData({ busy: false });
+      if (this.alive) this.setData({ busy: false });
     }
   },
-
-  goLogin() {
-    wx.redirectTo({ url: "/pages/login/index" });
-  },
-  close() {
-    const pages = getCurrentPages();
-    if (pages.length > 1) wx.navigateBack();
-    else wx.switchTab({ url: "/pages/plaza/index" });
-  },
+  login() { wx.redirectTo({ url: loginUrl(this._target) }); },
+  close: closeAuth,
 });

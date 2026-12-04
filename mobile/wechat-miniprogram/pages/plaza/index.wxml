@@ -1,71 +1,41 @@
-<view class="app-root theme-{{themeMode}}">
-  <view class="screen-header">
-    <text class="screen-title display">胶囊广场</text>
-    <view class="row gap-3">
-      <text class="t-muted t-xl" bindtap="goAbout">ⓘ</text>
-      <text class="t-xl" bindtap="toggleTheme">{{themeMode === 'dark' ? '☀' : '☾'}}</text>
-    </view>
-  </view>
-
+<view class="app-root has-tabs skin-{{skin}} theme-{{themeMode}} {{reduced ? 'reduced' : ''}}">
+  <app-header id="appearance-header" title="胶囊广场" skin="{{skin}}" mode="{{themeMode}}" about />
   <view class="container stack gap-4">
-    <!-- hero -->
-    <view class="card-hero stack gap-3">
-      <text class="t-2xl t-bold display">封存此刻 <text class="t-accent">开启未来</text></text>
-      <text class="t-secondary t-sm">写下此刻最真实的想法，设定一个解封时刻——时间到了，它才会被打开。</text>
-      <view class="row gap-3">
-        <view class="btn btn-primary flex-1" bindtap="goCreate">创建胶囊</view>
-        <view class="btn btn-success flex-1" bindtap="goOpen">用码开启</view>
+    <view class="hero plaza-hero stack gap-3">
+      <view class="stack gap-1">
+        <text class="display t-2xl t-bold">写给未来的信</text>
+        <text class="t-secondary t-sm">{{skin === 'paper' ? '今日封存，来日启读。' : '把此刻封存，交给未来开启。'}}</text>
+      </view>
+      <code-input id="plaza-code" />
+      <button size="mini" class="btn btn-ghost btn-sm compose" bindtap="goCreate">＋ 创建胶囊</button>
+    </view>
+    <view class="overview card">
+      <view class="stack gap-1"><text class="hint">最近开启</text><text>{{next}}</text></view>
+      <view class="stack gap-1"><text class="hint">最远开启</text><text>{{farthest}}</text></view>
+      <button size="mini" wx:if="{{overviewError}}" class="btn btn-sm" bindtap="refresh">{{overviewError}} · 重试</button>
+    </view>
+    <view wx:if="{{featured}}" class="stack gap-2">
+      <text class="section-title">广场精选</text>
+      <capsule-card item="{{featured}}" skin="{{skin}}" now="{{now}}" featured bind:opencard="openCard" bind:favtoggle="favorite" />
+    </view>
+    <view class="toolbar stack gap-2">
+      <input class="input" value="{{q}}" aria-label="搜索标题或作者" placeholder="搜索标题或作者" placeholder-class="hint" confirm-type="search" bindinput="onSearch" bindconfirm="finishSearch" />
+      <view class="filter-group">
+        <button size="mini" wx:for="{{filters}}" wx:key="key" class="filter {{filter === item.key ? 'selected' : ''}}" data-key="{{item.key}}" bindtap="onFilter">{{item.name}} <text wx:if="{{counts}}">{{counts[item.key]}}</text></button>
+      </view>
+      <view class="row gap-2">
+        <button size="mini" class="btn btn-sm {{sort === 'new' ? 'sort-active' : ''}}" data-key="new" bindtap="onSort">最新</button>
+        <button size="mini" class="btn btn-sm {{sort === 'hot' ? 'sort-active' : ''}}" data-key="hot" bindtap="onSort">最热</button>
       </view>
     </view>
-
-    <!-- 工具条 -->
-    <view class="stack gap-3">
-      <view class="row between">
-        <view class="seg">
-          <view class="chip {{sort === 'new' ? 'chip-active' : ''}}" data-v="new" bindtap="onSort">最新</view>
-          <view class="chip {{sort === 'hot' ? 'chip-active' : ''}}" data-v="hot" bindtap="onSort">最热</view>
-        </view>
-        <view class="seg">
-          <view class="chip {{filter === 'all' ? 'chip-active' : ''}}" data-v="all" bindtap="onFilter">全部</view>
-          <view class="chip {{filter === 'unopened' ? 'chip-active' : ''}}" data-v="unopened" bindtap="onFilter">封存中</view>
-          <view class="chip {{filter === 'opened' ? 'chip-active' : ''}}" data-v="opened" bindtap="onFilter">已解封</view>
-        </view>
-      </view>
-      <input
-        class="input"
-        placeholder="搜索标题 / 昵称…"
-        placeholder-class="hint"
-        value="{{q}}"
-        confirm-type="search"
-        bindinput="onSearchInput"
-        bindconfirm="onSearchConfirm"
-      />
-    </view>
-
-    <!-- 列表 -->
-    <view wx:if="{{loading}}" class="loading">载入中…</view>
-
-    <block wx:elif="{{items.length > 0}}">
-      <capsule-card
-        wx:for="{{items}}"
-        wx:key="id"
-        item="{{item}}"
-        bind:opencard="onOpenCard"
-        bind:favtoggle="onFavToggle"
-      />
-    </block>
-
-    <view wx:else class="empty">
-      <text class="empty-emoji">🌌</text>
-      <text class="t-muted center">广场暂无胶囊 —— 来当第一个写信给未来的人？</text>
-      <view class="btn btn-primary btn-sm" bindtap="goCreate">{{hasUser ? '创建胶囊' : '注册并创建'}}</view>
-    </view>
-
-    <!-- 分页 -->
-    <view wx:if="{{pagination && pagination.totalPages > 1}}" class="row between">
-      <view class="btn btn-outline btn-sm" bindtap="prevPage">上一页</view>
-      <text class="hint">第 {{page}} / {{pagination.totalPages}} 页 · {{totalLabel}}</text>
-      <view class="btn btn-outline btn-sm" bindtap="nextPage">下一页</view>
+    <text wx:if="{{loading}}" class="hint">正在加载胶囊…</text>
+    <view wx:elif="{{error}}" class="error-box stack gap-2"><text>{{error}}</text><button size="mini" class="btn btn-sm" bindtap="refresh">重试</button></view>
+    <view wx:elif="{{!items.length}}" class="card stack gap-3"><text>没有匹配的胶囊</text><button size="mini" class="btn btn-sm btn-ghost" bindtap="goCreate">创建胶囊</button></view>
+    <block wx:else><capsule-card wx:for="{{items}}" wx:key="id" item="{{item}}" skin="{{skin}}" now="{{now}}" bind:opencard="openCard" bind:favtoggle="favorite" /></block>
+    <view wx:if="{{pagination && pagination.totalPages > 1 && !loading && !error}}" class="row between gap-2">
+      <button size="mini" class="btn btn-sm" disabled="{{page <= 1}}" data-delta="-1" bindtap="selectPage">上一页</button>
+      <text class="hint">{{page}} / {{pagination.totalPages}}</text>
+      <button size="mini" class="btn btn-sm" disabled="{{page >= pagination.totalPages}}" data-delta="1" bindtap="selectPage">下一页</button>
     </view>
   </view>
 </view>

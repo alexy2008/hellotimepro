@@ -1,102 +1,52 @@
-// ============================================================
-// 鉴权状态：access token 在内存 + refresh token + user 持久化到 wx.storage。
-// 移植自 mobile/react-native/src/stores/auth.ts。
-// 差异：AsyncStorage（异步）→ wx.getStorageSync/setStorageSync（同步），
-//       故 hydrate 同步完成，App.onLaunch 里先 hydrate 再进首页，无闪登出。
-// 与 utils/api 通过 configureApi 解耦（避免循环依赖）。
-// ============================================================
-
 const { create } = require("../utils/store");
 const { api, configureApi } = require("../utils/api");
+const KEY = "hellotime.auth";
 
-const STORAGE_KEY = "hellotime.auth";
-
-function persist(s) {
+function persist({ user, refreshToken }) {
   try {
-    wx.setStorageSync(STORAGE_KEY, s);
-  } catch (e) {
-    /* 静默 */
-  }
+    if (refreshToken) wx.setStorageSync(KEY, { user, refreshToken });
+    else wx.removeStorageSync(KEY);
+  } catch (_) {}
 }
 
 const useAuth = create((set, get) => ({
-  user: null,
-  accessToken: null,
-  refreshToken: null,
-  hydrated: false,
+  user: null, accessToken: null, refreshToken: null, epoch: 0,
 
-  hydrate: () => {
+  hydrate() {
     try {
-      const persisted = wx.getStorageSync(STORAGE_KEY);
-      if (persisted && persisted.refreshToken) {
-        set({
-          user: persisted.user || null,
-          refreshToken: persisted.refreshToken,
-          hydrated: true,
-        });
-      } else {
-        set({ hydrated: true });
+      const saved = wx.getStorageSync(KEY);
+      if (saved && saved.user && saved.refreshToken) {
+        set({ user: saved.user, refreshToken: saved.refreshToken });
       }
-    } catch (e) {
-      set({ hydrated: true });
-    }
+    } catch (_) {}
   },
-
-  setTokens: (t) => {
-    set({
-      user: t.user,
-      accessToken: t.accessToken,
-      refreshToken: t.refreshToken,
-    });
-    persist({ user: t.user, refreshToken: t.refreshToken });
+  setTokens({ user, accessToken, refreshToken }) {
+    set({ user, accessToken, refreshToken, epoch: get().epoch + 1 });
+    persist(get());
   },
-
-  patchTokens: (accessToken, refreshToken) => {
+  patchTokens({ accessToken, refreshToken }) {
     set({ accessToken, refreshToken });
-    persist({ user: get().user, refreshToken });
+    persist(get());
   },
-
-  logout: async (callServer = true) => {
-    const rt = get().refreshToken;
-    set({ user: null, accessToken: null, refreshToken: null });
-    try {
-      wx.removeStorageSync(STORAGE_KEY);
-    } catch (e) {
-      /* 静默 */
-    }
-    if (callServer && rt) {
-      try {
-        await api.logout(rt);
-      } catch (e) {
-        /* 静默：登出失败不阻塞前端清理 */
-      }
+  updateUser(user) {
+    if (get().user && get().user.id === user.id) {
+      set({ user });
+      persist(get());
     }
   },
-
-  refreshMe: async () => {
-    try {
-      const me = await api.me();
-      set({ user: me });
-      persist({ user: me, refreshToken: get().refreshToken });
-    } catch (e) {
-      // me 拿不到通常是 token 已失效；保持现状由 401 路径接管
+  async logout(callServer = true) {
+    const { refreshToken, epoch } = get();
+    set({ user: null, accessToken: null, refreshToken: null, epoch: epoch + 1 });
+    persist(get());
+    if (callServer && refreshToken) {
+      try { await api.logout(refreshToken); } catch (_) {}
     }
   },
 }));
 
-// 把 store 注入到 api client（一次性配置）
 configureApi({
-  getAccessToken: () => useAuth.getState().accessToken,
-  getRefreshToken: () => useAuth.getState().refreshToken,
-  onTokensRefreshed: (a, r) => useAuth.getState().patchTokens(a, r),
-  onAuthLost: () => {
-    useAuth.setState({ user: null, accessToken: null, refreshToken: null });
-    try {
-      wx.removeStorageSync(STORAGE_KEY);
-    } catch (e) {
-      /* 静默 */
-    }
-  },
+  current: useAuth.getState,
+  rotate: (tokens) => useAuth.getState().patchTokens(tokens),
+  lost: () => useAuth.getState().logout(false),
 });
-
 module.exports = { useAuth };

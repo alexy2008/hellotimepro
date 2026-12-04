@@ -37,7 +37,36 @@
   "condition": {},
   "simulatorPluginLibVersion": {},
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      {
+        "type": "folder",
+        "value": "scripts"
+      },
+      {
+        "type": "folder",
+        "value": "tests"
+      },
+      {
+        "type": "file",
+        "value": "README.md"
+      },
+      {
+        "type": "file",
+        "value": "TECHNICAL_GUIDE.md"
+      },
+      {
+        "type": "file",
+        "value": "run"
+      },
+      {
+        "type": "file",
+        "value": "build"
+      },
+      {
+        "type": "file",
+        "value": "test"
+      }
+    ],
     "include": []
   },
   "editorSetting": {}

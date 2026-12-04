@@ -1,0 +1,34 @@
+<view class="time-panel time-{{skin}} stack gap-3">
+  <view class="row between">
+    <text class="label">开启时间</text><text class="time-value">{{date}}　{{time}}</text>
+  </view>
+  <view class="stack gap-1">
+    <text class="hint">{{skin === 'paper' ? '时间标尺' : '十年星轨'}}</text>
+    <view class="track-{{skin}}">
+      <slider class="time-slider" value="{{track}}" min="0" max="100" block-size="16" activeColor="{{accent}}" bindchange="slide" aria-label="调整开启时间" />
+    </view>
+    <view class="row between hint"><text>现在</text><text>＋10 年</text></view>
+  </view>
+  <view class="row gap-1 wrap">
+    <button size="mini" wx:for="{{presets}}" wx:key="key" class="btn btn-sm" data-key="{{item.key}}" bindtap="pickPreset">{{item.label}}</button>
+  </view>
+  <view class="row gap-2">
+    <picker class="time-picker" mode="date" value="{{date}}" start="{{start}}" end="{{end}}" bindchange="pickDate">
+      <view class="btn btn-sm">日历 {{date}}</view>
+    </picker>
+    <picker class="time-picker" mode="time" value="{{time}}" bindchange="pickTime">
+      <view class="btn btn-sm">时间 {{time}}</view>
+    </picker>
+  </view>
+  <view wx:if="{{skin === 'amber'}}" class="clock-controls row gap-3">
+    <view class="clock-face" bindtouchend="tapClock" aria-hidden="true">
+      <text wx:for="{{marks}}" wx:key="i" class="clock-number" style="left:{{item.left}}%;top:{{item.top}}%">{{clockMode === 'hour' ? (item.i || 12) : (item.i ? item.i * 5 : '00')}}</text>
+      <view class="clock-hand" style="transform:rotate({{angle}}deg)"></view>
+    </view>
+    <view class="stack gap-2">
+      <button size="mini" class="btn btn-sm {{clockMode === 'hour' ? 'clock-on' : ''}}" data-mode="hour" bindtap="setClockMode">调小时</button>
+      <button size="mini" class="btn btn-sm {{clockMode === 'minute' ? 'clock-on' : ''}}" data-mode="minute" bindtap="setClockMode">调分钟</button>
+      <button size="mini" class="btn btn-sm" bindtap="togglePeriod">切换上午／下午</button>
+    </view>
+  </view>
+</view>

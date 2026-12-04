@@ -1,6 +1,8 @@
 {
+  "navigationBarTitleText": "胶囊广场",
   "usingComponents": {
-    "capsule-card": "../../components/capsule-card/index"
-  },
-  "navigationBarTitleText": "胶囊广场"
+    "app-header": "/components/app-header/index",
+    "capsule-card": "/components/capsule-card/index",
+    "code-input": "/components/code-input/index"
+  }
 }

@@ -1,0 +1,5 @@
+.tab-root { position:fixed; z-index:70; left:12px; right:12px; bottom:calc(8px + env(safe-area-inset-bottom)); }
+.tab-frame { display:flex; background:var(--color-surface); border:1px solid var(--color-border-strong); box-shadow:var(--shadow-pop); padding:4px; border-radius:var(--nav-radius); }
+.tab-item { flex:1; min-width:0; text-align:center; color:var(--color-text-2); font-size:11px; padding:4px 0; border-radius:var(--control-inner-radius); }
+.tab-item.active { color:var(--color-accent-text); background:var(--color-accent-soft); font-weight:700; }
+.tab-icon { font-size:20px; line-height:24px; }

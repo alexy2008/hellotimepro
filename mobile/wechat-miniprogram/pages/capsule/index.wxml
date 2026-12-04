@@ -1,58 +1,36 @@
-<view class="app-root theme-{{themeMode}}">
-  <view class="container stack gap-5">
-    <text class="t-signal" bindtap="goBack">‹ 返回</text>
-
-    <view wx:if="{{loading}}" class="loading">加载中…</view>
-
-    <block wx:elif="{{cap}}">
-      <view class="row gap-2 wrap">
-        <view class="badge {{opened ? 'badge-opened' : 'badge-sealed'}}">{{opened ? '已开启' : '未开启'}}</view>
-        <view wx:if="{{cap.inPlaza}}" class="badge badge-sealed">广场公开</view>
-        <text class="t-signal t-sm">{{cap.code}}</text>
+<view class="app-root skin-{{skin}} theme-{{themeMode}} {{reduced ? 'reduced' : ''}}">
+  <app-header id="appearance-header" title="胶囊详情" back="/pages/open/index" skin="{{skin}}" mode="{{themeMode}}" />
+  <view class="container stack gap-4">
+    <view wx:if="{{loading}}" class="card hint">正在查找胶囊…</view>
+    <view wx:if="{{error}}" class="error-box stack gap-2"><text>{{error}}</text><button size="mini" class="btn btn-sm" bindtap="retry">重试</button></view>
+    <block wx:if="{{cap}}">
+      <view class="hero stack gap-2">
+        <view class="row between gap-2">
+          <text class="{{cap.isOpened ? 'opened' : 'sealed'}}">{{cap.isOpened ? '已开启' : '封存中'}}</text><text class="code-label">{{cap.code}}</text>
+        </view>
+        <text class="display t-2xl t-bold">{{cap.title}}</text>
+        <view class="row gap-2"><avatar-badge skin="{{skin}}" avatar-id="{{cap.creator.avatarId}}" name="{{cap.creator.nickname}}" size="{{30}}" /><text class="t-secondary">{{cap.creator.nickname}}</text></view>
+        <text class="hint">开启时间 {{date}}{{!cap.inPlaza ? ' · 未公开' : ''}}</text>
       </view>
-
-      <text class="t-2xl t-bold display">{{cap.title}}</text>
-
-      <!-- 已开启：显示内容 -->
-      <view wx:if="{{opened && cap.content !== null}}" class="card stack gap-3">
-        <text class="hint">🔓 开启于 {{openAtText}}</text>
-        <text class="cap-content">{{cap.content}}</text>
-      </view>
-
-      <!-- 未开启：倒计时 -->
-      <view wx:else class="card stack gap-4 center" style="align-items:center;padding-top:32px;padding-bottom:32px">
-        <text style="font-size:40px">🔒</text>
-        <text class="t-secondary t-sm center">这封信还在上锁，将在以下时刻开启</text>
-        <view class="cd-row">
-          <view wx:for="{{units}}" wx:key="l" class="cd-unit">
-            <view class="cd-box"><text class="cd-num">{{item.v}}</text></view>
-            <text class="hint">{{item.l}}</text>
+      <view class="card detail-chamber stack gap-3">
+        <capsule-art skin="{{skin}}" code="{{code}}" stage="{{stage === 'opening' && reduced ? 'opened' : stage}}" reduced="{{reduced}}" />
+        <block wx:if="{{!cap.isOpened}}">
+          <view class="countdown">
+            <view wx:for="{{units}}" wx:key="key" class="unit">
+              <text class="digits">{{item.v}}</text><text class="hint">{{item.label}}</text>
+            </view>
           </view>
-        </view>
-        <text class="t-secondary t-sm center">{{expired ? '正在开启…' : '开启于 ' + openAtText}}</text>
+          <text class="hint center">{{checking ? '正在确认开启状态…' : '到达开启时间后可读正文'}}</text>
+        </block>
+        <text wx:elif="{{stage === 'opening' && !reduced}}" class="hint center">胶囊正在开启…</text>
+        <text wx:else class="letter" id="detail-content" selectable>{{cap.content}}</text>
       </view>
-
-      <view class="row gap-2">
-        <text class="t-secondary t-sm">来自</text>
-        <avatar-badge name="{{cap.creator.nickname}}" avatarId="{{cap.creator.avatarId}}" size="28" />
-        <text class="t-semibold t-sm">{{cap.creator.nickname}}</text>
-      </view>
-
       <view class="row gap-2 wrap">
-        <view class="btn btn-ghost btn-sm" bindtap="copyCode">{{codeCopied ? '✓ 已复制' : '📎 复制码'}}</view>
-        <button class="btn btn-ghost btn-sm" open-type="share">🔗 分享</button>
-        <view class="btn btn-sm {{cap.favoritedByMe ? 'btn-accent' : 'btn-outline'}}" bindtap="onFav">
-          {{cap.favoritedByMe ? '♥ 已收藏' : '♡ 收藏'}} {{cap.favoriteCount}}
-        </view>
+        <button size="mini" class="btn btn-sm" bindtap="copyCode">复制胶囊码</button>
+        <button size="mini" class="btn btn-sm" bindtap="copyLink">复制分享链接</button>
+        <button size="mini" class="btn btn-sm" open-type="share">微信转发</button>
+        <button size="mini" class="btn btn-sm {{cap.favoritedByMe ? 'favorite' : ''}}" disabled="{{favoriteBusy}}" aria-label="{{cap.favoritedByMe ? '取消收藏' : '收藏'}}" bindtap="favorite">{{cap.favoritedByMe ? '♥' : '♡'}} {{cap.favoriteCount}}</button>
       </view>
-
-      <view wx:if="{{!opened}}" class="hint">未开启的胶囊仅显示标题与倒计时，内容将在开启后公开。</view>
-      <view wx:elif="{{cap.inPlaza}}" class="hint">这条胶囊已在广场公开，任何人都可通过广场或 8 位码访问。</view>
     </block>
-
-    <view wx:else class="stack gap-4" style="padding-top:48px">
-      <view class="error-box">{{err || '胶囊不存在'}}</view>
-      <view class="btn btn-ghost" bindtap="goOpen">返回输入码</view>
-    </view>
   </view>
 </view>

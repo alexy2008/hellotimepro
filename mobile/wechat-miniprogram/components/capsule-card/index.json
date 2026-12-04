@@ -1,6 +1,1 @@
-{
-  "component": true,
-  "usingComponents": {
-    "avatar-badge": "../avatar-badge/index"
-  }
-}
+{"component":true,"styleIsolation":"apply-shared","usingComponents":{"avatar-badge":"../avatar-badge/index","capsule-art":"../capsule-art/index"}}

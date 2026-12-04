@@ -1,1 +1,7 @@
-/* 广场页样式全部走全局共享类（app.wxss）+ 令牌变量，无页面私有样式。 */
+.overview { display:flex; flex-wrap:wrap; justify-content:space-between; gap:var(--space-3); font:var(--text-sm) var(--font-mono); }
+.compose { align-self:flex-start; }
+.toolbar { background:var(--color-surface); border:1px solid var(--color-border); border-radius:var(--control-radius); padding:var(--space-3); }
+.filter-group { display:flex; gap:var(--space-1); border:1px solid var(--color-border); background:var(--color-field); border-radius:var(--control-radius); padding:3px; }
+.filter { flex:1; min-width:0; padding:6px 2px; border-radius:var(--control-inner-radius); color:var(--color-text-2); font-size:var(--text-sm); }
+.filter.selected,.sort-active { background:var(--color-accent-soft); color:var(--color-accent-text); font-weight:700; }
+.skin-amber .filter.selected { background:var(--bg-primary); color:var(--color-on-primary); }

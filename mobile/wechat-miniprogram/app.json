@@ -11,24 +11,30 @@
     "pages/about/index"
   ],
   "window": {
+    "navigationStyle": "custom",
     "navigationBarTitleText": "HelloTime Pro",
-    "navigationBarBackgroundColor": "#0d0d15",
-    "navigationBarTextStyle": "white",
-    "backgroundColor": "#06060c",
-    "backgroundTextStyle": "dark",
-    "enablePullDownRefresh": false
+    "navigationBarTextStyle": "black"
   },
   "tabBar": {
-    "color": "#80808f",
-    "selectedColor": "#14d4f0",
-    "backgroundColor": "#0d0d15",
-    "borderStyle": "black",
     "list": [
-      { "pagePath": "pages/plaza/index", "text": "广场" },
-      { "pagePath": "pages/open/index", "text": "开启" },
-      { "pagePath": "pages/create/index", "text": "创建" },
-      { "pagePath": "pages/me/index", "text": "我的" }
-    ]
+      {
+        "pagePath": "pages/plaza/index",
+        "text": "广场"
+      },
+      {
+        "pagePath": "pages/open/index",
+        "text": "开启"
+      },
+      {
+        "pagePath": "pages/create/index",
+        "text": "创建"
+      },
+      {
+        "pagePath": "pages/me/index",
+        "text": "我的"
+      }
+    ],
+    "custom": true
   },
   "style": "v2",
   "sitemapLocation": "sitemap.json",

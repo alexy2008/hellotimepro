@@ -1,86 +1,39 @@
-<view class="app-root theme-{{themeMode}}">
-  <view class="screen-header">
-    <text class="screen-title display">我的空间</text>
-    <text class="t-xl" bindtap="toggleTheme">{{themeMode === 'dark' ? '☀' : '☾'}}</text>
-  </view>
-
-  <!-- 门禁 -->
-  <view wx:if="{{!hasUser}}" class="container">
-    <view class="card stack gap-4 center" style="align-items:center;padding-top:40px;padding-bottom:40px">
-      <text style="font-size:40px">👤</text>
-      <text class="t-secondary center">登录后查看你创建和收藏的胶囊。</text>
-      <view class="btn btn-primary" bindtap="goLogin">登录 / 注册</view>
+<view class="app-root has-tabs skin-{{skin}} theme-{{themeMode}} {{reduced ? 'reduced' : ''}}">
+  <app-header id="appearance-header" title="我的空间" skin="{{skin}}" mode="{{themeMode}}" about />
+  <view class="container stack gap-4">
+    <view wx:if="{{!user}}" class="hero stack gap-3">
+      <text class="display t-2xl t-bold">我的胶囊</text>
+      <text class="t-secondary">登录后查看创建的胶囊和收藏。</text>
+      <view class="row gap-2"><button size="mini" class="btn btn-primary" bindtap="login">登录</button><button size="mini" class="btn" bindtap="register">注册</button></view>
     </view>
-  </view>
-
-  <view wx:else class="container stack gap-4">
-    <!-- 资料卡 -->
-    <view class="card row gap-3">
-      <avatar-badge name="{{user.nickname}}" avatarId="{{user.avatarId}}" size="56" />
-      <view class="flex-1 stack">
-        <text class="t-lg t-bold">{{user.nickname}}</text>
-        <text class="t-muted t-sm">{{user.email}}</text>
-      </view>
-    </view>
-
-    <view class="row gap-3">
-      <view class="btn btn-outline flex-1" bindtap="goSettings">账号设置</view>
-      <view class="btn btn-danger flex-1" bindtap="doLogout">登出</view>
-    </view>
-
-    <!-- 分段 -->
-    <view class="me-seg">
-      <view class="me-seg-item {{tab === 'created' ? 'me-seg-on' : ''}}" data-t="created" bindtap="switchTab">💾 我创建的</view>
-      <view class="me-seg-item {{tab === 'favorites' ? 'me-seg-on' : ''}}" data-t="favorites" bindtap="switchTab">♥ 我收藏的</view>
-    </view>
-
-    <!-- 我创建的 -->
-    <block wx:if="{{tab === 'created'}}">
-      <text class="hint">共 {{mine.pagination ? mine.pagination.total : 0}} 条</text>
-      <view wx:if="{{mine.loading}}" class="loading">载入中…</view>
-      <block wx:elif="{{mine.items.length > 0}}">
-        <capsule-card
-          wx:for="{{mine.items}}"
-          wx:key="id"
-          item="{{item}}"
-          showFavorite="{{false}}"
-          showDelete="{{true}}"
-          bind:opencard="onOpenCard"
-          bind:deletecard="onDeleteCard"
-        />
-      </block>
-      <view wx:else class="empty">
-        <text class="empty-emoji">📭</text>
-        <text class="t-muted">还没有创建任何胶囊</text>
-        <view class="btn btn-primary btn-sm" bindtap="goCreate">去创建一个</view>
-      </view>
-    </block>
-
-    <!-- 我收藏的 -->
     <block wx:else>
-      <text class="hint">共 {{favorites.pagination ? favorites.pagination.total : 0}} 条</text>
-      <view wx:if="{{favorites.loading}}" class="loading">载入中…</view>
-      <block wx:elif="{{favorites.items.length > 0}}">
-        <capsule-card
-          wx:for="{{favorites.items}}"
-          wx:key="id"
-          item="{{item}}"
-          bind:opencard="onOpenCard"
-          bind:favtoggle="onFavToggle"
-        />
-      </block>
-      <view wx:else class="empty">
-        <text class="empty-emoji">🗂</text>
-        <text class="t-muted">还没有收藏任何胶囊 —— 去广场看看？</text>
-        <view class="btn btn-outline btn-sm" bindtap="goPlaza">去广场</view>
+      <view class="hero stack gap-3">
+        <view class="row gap-3">
+          <avatar-badge skin="{{skin}}" avatar-id="{{user.avatarId}}" name="{{user.nickname}}" size="{{50}}" />
+          <view class="stack gap-1 account-copy"><text class="section-title">{{user.nickname}}</text><text class="hint">{{user.email}}</text></view>
+        </view>
+        <view class="row gap-2"><button size="mini" class="btn btn-sm" bindtap="settings">账号设置</button><button size="mini" class="btn btn-sm" bindtap="logout">退出登录</button></view>
       </view>
+      <view wx:if="{{metrics.length}}" class="metrics card" id="account-stats">
+        <view wx:for="{{metrics}}" wx:key="label" class="stack gap-1"><text class="metric-value">{{item.value}}</text><text class="hint">{{item.label}}</text></view>
+      </view>
+      <view wx:elif="{{statsError}}" class="error-box row between"><text>统计加载失败</text><button size="mini" class="btn btn-sm" bindtap="stats">重试</button></view>
+      <text wx:else class="hint">正在读取统计…</text>
+      <view class="row gap-2">
+        <button size="mini" class="btn {{tab === 'mine' ? 'btn-primary' : ''}}" data-tab="mine" bindtap="select">我创建的</button>
+        <button size="mini" class="btn {{tab === 'favorites' ? 'btn-primary' : ''}}" data-tab="favorites" bindtap="select">我收藏的</button>
+      </view>
+      <block wx:for="{{[tab === 'mine' ? mine : favorites]}}" wx:key="index" wx:for-item="list">
+        <view wx:if="{{list.error}}" class="error-box stack gap-2"><text>{{list.error}}</text><button size="mini" class="btn btn-sm" bindtap="retry">重试</button></view>
+        <view wx:if="{{!list.loading && !list.items.length && !list.error}}" class="card stack gap-2"><text>{{tab === 'mine' ? '还没有创建胶囊' : '还没有收藏胶囊'}}</text><button size="mini" wx:if="{{tab === 'mine'}}" class="btn btn-ghost btn-sm" bindtap="goCreate">创建胶囊</button></view>
+        <capsule-card wx:for="{{list.items}}" wx:key="id" item="{{item}}" skin="{{skin}}" show-delete="{{tab === 'mine'}}" bind:opencard="openCard" bind:favtoggle="favorite" bind:deletecard="remove" />
+        <text wx:if="{{list.loading}}" class="hint">正在加载…</text>
+        <button size="mini" wx:elif="{{list.items.length < list.total && !list.error}}" class="btn" bindtap="next">加载更多</button>
+      </block>
     </block>
-
-    <!-- 分页 -->
-    <view wx:if="{{(tab === 'created' ? mine.pagination : favorites.pagination) && (tab === 'created' ? mine.pagination.totalPages : favorites.pagination.totalPages) > 1}}" class="row between">
-      <view class="btn btn-outline btn-sm" bindtap="prevPage">上一页</view>
-      <text class="hint">第 {{tab === 'created' ? mine.page : favorites.page}} / {{tab === 'created' ? mine.pagination.totalPages : favorites.pagination.totalPages}} 页</text>
-      <view class="btn btn-outline btn-sm" bindtap="nextPage">下一页</view>
+    <view class="card row between gap-2">
+      <view class="stack gap-1"><text class="label">减少动效</text><text class="hint">直接显示封存和开启结果。</text></view>
+      <switch checked="{{reduced}}" color="{{themeColors.accent}}" bindchange="toggleMotion" aria-label="减少动效" />
     </view>
   </view>
 </view>

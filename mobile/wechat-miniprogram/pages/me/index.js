@@ -1,128 +1,76 @@
-// 我的：合并 frontends/react-ts 的 MeCreated / MeFavorites + 资料汇总（移动 hub）。
-// 资料卡（头像/昵称/邮箱 + 设置/登出）+ 我创建的/我收藏的 分段 + 列表 + 分页。门禁。
-
 const { createPage } = require("../../utils/page");
+const { api } = require("../../utils/api");
+const { useTheme } = require("../../stores/theme");
 const { useAuth } = require("../../stores/auth");
 const { useCapsule } = require("../../stores/capsule");
-const { palette } = require("../../stores/theme");
+const { loginUrl, openCreate, detailUrl } = require("../../utils/navigation");
 
+const metrics = [
+  ["created", "已创建"], ["opened", "已开启"], ["unopened", "封存中"],
+  ["inPlaza", "发布到广场"], ["favoritesReceived", "收到收藏"], ["favoritesGiven", "我的收藏"],
+];
 createPage({
-  data: {
-    hasUser: false,
-    user: null,
-    tab: "created",
-    mine: { items: [], loading: false, pagination: null, page: 1 },
-    favorites: { items: [], loading: false, pagination: null, page: 1 },
-  },
-
+  tab: "me",
+  data: { user: null, tab: "mine", mine: { items: [] }, favorites: { items: [] }, metrics: [] },
   onLoad() {
-    this._unsubAuth = useAuth.subscribe((s) =>
-      this.setData({ hasUser: !!s.user, user: s.user }),
-    );
-    this._unsubCap = useCapsule.subscribe((s) =>
-      this.setData({ mine: s.mine, favorites: s.favorites }),
-    );
-    const a = useAuth.getState();
-    this.setData({ hasUser: !!a.user, user: a.user });
-    const c = useCapsule.getState();
-    this.setData({ mine: c.mine, favorites: c.favorites });
+    const auth = ({ user }) => this.setData({ user });
+    const account = ({ mine, favorites, stats, statsError }) => this.setData({
+      mine, favorites, statsError, metrics: stats ? metrics.map(([key, label]) => ({ label, value: stats[key] })) : [],
+    });
+    this._unsubAuth = useAuth.subscribe(auth);
+    this._unsubAccount = useCapsule.subscribe(account);
+    auth(useAuth.getState());
+    account(useCapsule.getState());
   },
-
   onShow() {
-    if (useAuth.getState().user) this._fetchCurrent(1);
+    const { user, epoch } = useAuth.getState();
+    if (!user) return;
+    void useCapsule.getState().load(this.data.tab, { retain: true });
+    void this.stats();
+    const request = this._profileRequest = (this._profileRequest || 0) + 1;
+    api.me().then((profile) => {
+      if (this.alive && request === this._profileRequest && epoch === useAuth.getState().epoch)
+        useAuth.getState().updateUser(profile);
+    }).catch(() => {});
   },
-
-  onUnload() {
-    if (this._unsubAuth) this._unsubAuth();
-    if (this._unsubCap) this._unsubCap();
-  },
-
-  _fetchCurrent(page) {
-    if (this.data.tab === "created") void useCapsule.getState().fetchMine(page);
-    else void useCapsule.getState().fetchFavorites(page);
-  },
-
-  switchTab(e) {
-    const tab = e.currentTarget.dataset.t;
+  onUnload() { this._unsubAuth(); this._unsubAccount(); },
+  stats() { return useCapsule.getState().refreshStats(); },
+  select(e) {
+    const tab = e.currentTarget.dataset.tab;
     if (tab === this.data.tab) return;
     this.setData({ tab });
-    this._fetchCurrent(1);
+    void useCapsule.getState().load(tab, { retain: true });
   },
-
-  // ---- 分页 ----
-  prevPage() {
-    const slice = this.data.tab === "created" ? this.data.mine : this.data.favorites;
-    if (slice.page > 1) this._fetchCurrent(slice.page - 1);
-  },
-  nextPage() {
-    const slice = this.data.tab === "created" ? this.data.mine : this.data.favorites;
-    if (slice.pagination && slice.page < slice.pagination.totalPages)
-      this._fetchCurrent(slice.page + 1);
-  },
-
-  // ---- 卡片交互 ----
-  onOpenCard(e) {
-    wx.navigateTo({ url: `/pages/capsule/index?code=${e.detail.code}` });
-  },
-  onDeleteCard(e) {
-    const id = e.detail.id;
+  retry() { void useCapsule.getState().load(this.data.tab, { retain: true }); },
+  next() { void useCapsule.getState().load(this.data.tab, { append: true }); },
+  openCard(e) { wx.navigateTo({ url: detailUrl(e.detail.code) }); },
+  remove(e) {
+    if (this._deleting) return;
+    const { id } = e.detail;
+    const { epoch } = useAuth.getState();
+    this._deleting = true;
     wx.showModal({
-      title: "撤回胶囊",
-      content: "确认撤回？此操作不可恢复。",
-      confirmText: "撤回",
-      // showModal 属性吃不了 CSS 变量，从 palette 取 danger.solid
-      confirmColor: palette().danger.solid,
-      success: (res) => {
-        if (res.confirm) {
-          useCapsule
-            .getState()
-            .deleteCapsule(id)
-            .catch((err) =>
-              wx.showToast({ title: err.message || "撤回失败", icon: "none" }),
-            );
-        }
+      title: "删除胶囊", content: "删除后该胶囊与相关收藏都会移除。", confirmText: "删除",
+      confirmColor: this.data.themeColors.danger,
+      success: async ({ confirm }) => {
+        try {
+          if (confirm && epoch === useAuth.getState().epoch) await useCapsule.getState().remove(id);
+        } catch (error) {
+          if (this.visible) wx.showToast({ title: error.message, icon: "none" });
+        } finally { this._deleting = false; }
       },
+      fail: () => { this._deleting = false; },
     });
   },
-  async onFavToggle(e) {
+  async favorite(e) {
     const { id, favoritedByMe } = e.detail;
-    try {
-      await useCapsule.getState().toggleFavorite(id, favoritedByMe);
-    } catch (err) {
-      wx.showToast({ title: err.message || "操作失败", icon: "none" });
-    }
+    try { await useCapsule.getState().toggle(id, favoritedByMe); }
+    catch (error) { if (this.visible) wx.showToast({ title: error.message, icon: "none" }); }
   },
-
-  // ---- 账号 ----
-  goSettings() {
-    wx.navigateTo({ url: "/pages/settings/index" });
-  },
-  doLogout() {
-    wx.showModal({
-      title: "登出",
-      content: "确认登出当前账号？",
-      confirmText: "登出",
-      confirmColor: palette().danger.solid,
-      success: (res) => {
-        if (res.confirm) {
-          void useAuth
-            .getState()
-            .logout()
-            .then(() => {
-              useCapsule.getState().reset();
-              wx.switchTab({ url: "/pages/plaza/index" });
-            });
-        }
-      },
-    });
-  },
-  goLogin() {
-    wx.navigateTo({ url: "/pages/login/index" });
-  },
-  goCreate() {
-    wx.switchTab({ url: "/pages/create/index" });
-  },
-  goPlaza() {
-    wx.switchTab({ url: "/pages/plaza/index" });
-  },
+  goCreate: openCreate,
+  settings() { wx.navigateTo({ url: "/pages/settings/index" }); },
+  login() { wx.navigateTo({ url: loginUrl("back") }); },
+  register() { wx.navigateTo({ url: loginUrl("back", true) }); },
+  toggleMotion(e) { useTheme.getState().update({ reduced: e.detail.value }); },
+  logout() { void useAuth.getState().logout(); },
 });

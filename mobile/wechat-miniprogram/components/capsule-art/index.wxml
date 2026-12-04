@@ -1,0 +1,13 @@
+<view class="art art-{{skin}} stage-{{stage}} {{small ? 'mini' : ''}} {{reduced ? 'reduced' : ''}}" style="{{paint}}" aria-hidden="true">
+  <view wx:if="{{skin === 'paper'}}" class="envelope">
+    <view class="art-letter"><view class="art-line"></view><view class="art-line"></view><view class="art-line"></view></view>
+    <view class="envelope-front"></view>
+    <view class="envelope-flap"></view>
+    <view class="wax">✦</view>
+  </view>
+  <view wx:else class="chamber">
+    <view class="art-letter"><view class="art-line"></view><view class="art-line"></view><view class="art-line"></view></view>
+    <view class="cap-left"><view class="art-line"></view></view>
+    <view class="cap-right"><view class="art-line"></view></view>
+  </view>
+</view>

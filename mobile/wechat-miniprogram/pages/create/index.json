@@ -1,4 +1,8 @@
 {
-  "usingComponents": {},
-  "navigationBarTitleText": "写给未来的信"
+  "navigationBarTitleText": "写给未来的信",
+  "usingComponents": {
+    "app-header": "/components/app-header/index",
+    "capsule-art": "/components/capsule-art/index",
+    "opening-time": "/components/opening-time/index"
+  }
 }

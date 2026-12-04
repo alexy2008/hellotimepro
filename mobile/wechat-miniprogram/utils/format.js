@@ -56,14 +56,14 @@ function isoToLocalInput(iso) {
   return new Date(d.getTime() - tz).toISOString().slice(0, 16);
 }
 
-// 倒计时短文案（供列表/卡片）：expired → 已解封；否则 "N天 / N小时 / N分钟"
+// 倒计时短文案（供列表/卡片）：expired → 待确认开启；否则 "N天 / N小时 / N分钟"
 function countdownLabel(iso, now = Date.now()) {
   const c = countdownTo(iso, now);
-  if (c.expired) return "已解封";
-  if (c.days > 0) return `${c.days} 天后解封`;
-  if (c.hours > 0) return `${c.hours} 小时后解封`;
-  if (c.minutes > 0) return `${c.minutes} 分钟后解封`;
-  return "即将解封";
+  if (c.expired) return "待确认开启";
+  if (c.days > 0) return `${c.days} 天后开启`;
+  if (c.hours > 0) return `${c.hours} 小时后开启`;
+  if (c.minutes > 0) return `${c.minutes} 分钟后开启`;
+  return "即将开启";
 }
 
 module.exports = {

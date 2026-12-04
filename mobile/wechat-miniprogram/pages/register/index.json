@@ -1,6 +1,7 @@
 {
+  "navigationBarTitleText": "注册",
   "usingComponents": {
-    "avatar-badge": "../../components/avatar-badge/index"
-  },
-  "navigationBarTitleText": "注册"
+    "app-header": "/components/app-header/index",
+    "avatar-badge": "/components/avatar-badge/index"
+  }
 }

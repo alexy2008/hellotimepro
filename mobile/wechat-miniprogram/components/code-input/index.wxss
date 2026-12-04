@@ -1,0 +1,6 @@
+.code-shell { position:relative; }
+.cells { display:flex; gap:4px; }
+.code-cell { flex:1; min-width:0; height:36px; display:flex; align-items:center; justify-content:center; font:700 var(--text-md) var(--font-mono); background:var(--color-field); border:1px solid var(--color-border); border-radius:var(--control-inner-radius); }
+.group-gap { margin-left:5px; }
+.next-cell { border-color:var(--color-accent); }
+.code-editor { position:absolute; inset:0; width:100%; height:100%; color:transparent; caret-color:transparent; }

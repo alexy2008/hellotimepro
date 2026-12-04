@@ -1,0 +1,13 @@
+<view class="stack gap-2">
+  <view class="code-shell">
+    <view class="cells" aria-hidden="true">
+      <view wx:for="{{cells}}" wx:key="i" class="code-cell {{index === 4 ? 'group-gap' : ''}} {{index === code.length ? 'next-cell' : ''}}">{{item.char || '·'}}</view>
+    </view>
+    <input class="code-editor" value="{{code}}" maxlength="-1" aria-label="八位胶囊码" confirm-type="search" bindinput="input" bindconfirm="open" />
+  </view>
+  <view class="row gap-2">
+    <button size="mini" class="btn btn-sm btn-ghost" bindtap="paste">粘贴</button>
+    <button size="mini" class="btn btn-sm btn-primary" disabled="{{code.length !== 8 || busy}}" bindtap="open">{{busy ? '查询中…' : '开启胶囊'}}</button>
+  </view>
+  <view wx:if="{{error}}" class="error-box" aria-role="alert">{{error}}</view>
+</view>

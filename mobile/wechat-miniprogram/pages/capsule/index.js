@@ -1,172 +1,116 @@
-// 凭码胶囊详情：移植自 CapsuleByCodePage + CapsuleDetail（匿名可访问）。
-// 实时倒计时 + 到期自动开启轮询 + 复制码 / 分享 / 收藏。
-
 const { createPage } = require("../../utils/page");
-const { api, ApiError } = require("../../utils/api");
+const { api } = require("../../utils/api");
 const { useAuth } = require("../../stores/auth");
-const { countdownTo, fmtDateTime } = require("../../utils/format");
-
-function pad2(n) {
-  return String(n).padStart(2, "0");
-}
+const { useCapsule } = require("../../stores/capsule");
+const { useTheme } = require("../../stores/theme");
+const { receive } = require("../../utils/handoff");
+const { countdownTo, fmtDateTime, pad2 } = require("../../utils/format");
+const { codeOf } = require("../../utils/rules");
+const { confirmFavorite, copyCode, copyLink, detailUrl } = require("../../utils/navigation");
 
 createPage({
-  data: {
-    code: "",
-    cap: null,
-    err: "",
-    loading: true,
-    opened: false,
-    openAtText: "",
-    // 倒计时四格
-    units: [
-      { v: "00", l: "天" },
-      { v: "00", l: "时" },
-      { v: "00", l: "分" },
-      { v: "00", l: "秒" },
-    ],
-    expired: false,
-    codeCopied: false,
-    hasUser: false,
-  },
-
+  data: { code: "", cap: null, stage: "sealed", loading: true, error: "", checking: false, units: [], date: "", favoriteBusy: false },
   onLoad(query) {
-    const code = String((query && query.code) || "").toUpperCase();
-    this.setData({ code, hasUser: !!useAuth.getState().user });
-    void this.loadCapsule(true);
+    this._generation = 0;
+    this._delay = 1000;
+    this._epoch = useAuth.getState().epoch;
+    this.setData({ code: codeOf(query.code) });
+    this._unsubscribeAuth = useAuth.subscribe(({ epoch }) => {
+      if (this._epoch === epoch) return;
+      this._epoch = epoch;
+      if (this.visible) void this.load();
+    });
   },
-
+  onShow() {
+    const entry = receive(this.data.code);
+    if (entry && (entry.isOpened || Date.parse(entry.openAt) > Date.now())) this.apply(entry);
+    else void this.load();
+  },
+  onHide() {
+    this._generation++;
+    this.stop();
+    if (this.data.stage === "opening") this.setData({ stage: "opened" });
+  },
   onUnload() {
-    this._clearTimers();
+    this.onHide();
+    if (this._unsubscribeAuth) this._unsubscribeAuth();
   },
-
-  _clearTimers() {
-    if (this._tick) {
-      clearInterval(this._tick);
-      this._tick = null;
-    }
-    if (this._poll) {
-      clearTimeout(this._poll);
-      this._poll = null;
-    }
+  stop() {
+    clearTimeout(this._poll);
+    clearTimeout(this._tick);
+    clearTimeout(this._opening);
   },
-
-  async loadCapsule(showLoading) {
-    if (showLoading) this.setData({ loading: true });
-    this.setData({ err: "" });
-    try {
-      const c = await api.capsuleByCode(this.data.code);
-      this._applyCapsule(c);
-      return c;
-    } catch (e) {
-      this.setData({ err: e instanceof ApiError ? e.message : "胶囊不存在" });
-      return null;
-    } finally {
-      if (showLoading) this.setData({ loading: false });
-    }
-  },
-
-  _applyCapsule(c) {
-    const opened = !!c.isOpened;
-    this.setData({
-      cap: c,
-      opened,
-      openAtText: fmtDateTime(c.openAt),
-    });
-    this._clearTimers();
-    this._renderCountdown();
-    if (!opened) {
-      // 每秒刷新倒计时
-      this._tick = setInterval(() => this._renderCountdown(), 1000);
-      // 到期后开始轮询自动开启
-      const openAtMs = new Date(c.openAt).getTime();
-      const delay = Math.max(0, openAtMs - Date.now() + 250);
-      this._poll = setTimeout(() => this._pollOpen(), delay);
-    }
-  },
-
-  async _pollOpen() {
-    const refreshed = await this.loadCapsule(false);
-    if (refreshed && !refreshed.isOpened) {
-      this._poll = setTimeout(() => this._pollOpen(), 1000);
-    }
-  },
-
-  _renderCountdown() {
-    const cap = this.data.cap;
-    if (!cap) return;
-    const cd = countdownTo(cap.openAt);
-    this.setData({
-      expired: cd.expired,
-      units: [
-        { v: pad2(cd.days), l: "天" },
-        { v: pad2(cd.hours), l: "时" },
-        { v: pad2(cd.minutes), l: "分" },
-        { v: pad2(cd.seconds), l: "秒" },
-      ],
-    });
-  },
-
-  copyCode() {
-    const cap = this.data.cap;
-    if (!cap) return;
-    wx.setClipboardData({
-      data: cap.code,
-      success: () => {
-        this.setData({ codeCopied: true });
-        setTimeout(() => this.setData({ codeCopied: false }), 2000);
-      },
-    });
-  },
-
-  // 分享：小程序转发用 onShareAppMessage（右上角菜单 / share 按钮触发）
-  onShareAppMessage() {
-    const cap = this.data.cap;
-    const title = cap
-      ? `时光胶囊「${cap.title}」· 胶囊码 ${cap.code}`
-      : "HelloTime Pro 时光胶囊";
-    return {
-      title,
-      path: cap ? `/pages/capsule/index?code=${cap.code}` : "/pages/plaza/index",
-    };
-  },
-
-  async onFav() {
-    if (!useAuth.getState().user) {
-      wx.navigateTo({ url: "/pages/login/index" });
+  async load(poll = false) {
+    this.stop();
+    const generation = ++this._generation;
+    if (this.data.code.length !== 8) {
+      this.setData({ loading: false, error: "查无此码，请核对胶囊码。" });
       return;
     }
-    const cap = this.data.cap;
-    if (!cap) return;
+    this.setData({ loading: !this.data.cap, checking: poll, error: "" });
     try {
-      if (cap.favoritedByMe) {
-        await api.unfavorite(cap.id);
-        this.setData({
-          cap: Object.assign({}, cap, {
-            favoritedByMe: false,
-            favoriteCount: Math.max(0, cap.favoriteCount - 1),
-          }),
-        });
+      const cap = await api.capsuleByCode(this.data.code);
+      if (generation !== this._generation || !this.visible) return;
+      this.apply(cap, poll);
+    } catch (error) {
+      if (generation !== this._generation || !this.visible) return;
+      if (error.status === 404) {
+        this.setData({ cap: null, loading: false, checking: false, error: "查无此码。胶囊可能已被删除。" });
+      } else if (poll && this.data.cap) {
+        this.setData({ loading: false, checking: false, error: "暂时无法确认开启状态" });
+        this.retryLater();
       } else {
-        const r = await api.favorite(cap.id);
-        this.setData({
-          cap: Object.assign({}, cap, {
-            favoritedByMe: true,
-            favoriteCount: r.favoriteCount,
-          }),
-        });
+        this.setData({ loading: false, checking: false, error: error.message });
       }
-    } catch (e) {
-      wx.showToast({ title: e.message || "操作失败", icon: "none" });
     }
   },
-
-  goBack() {
-    const pages = getCurrentPages();
-    if (pages.length > 1) wx.navigateBack();
-    else wx.switchTab({ url: "/pages/plaza/index" });
+  apply(cap, poll = false) {
+    const animate = cap.isOpened && this.data.cap && !this.data.cap.isOpened && !useTheme.getState().reduced;
+    this.setData({
+      cap: { ...cap, content: cap.isOpened ? cap.content : null },
+      stage: cap.isOpened ? (animate ? "opening" : "opened") : "sealed",
+      date: fmtDateTime(cap.openAt), loading: false, checking: false, error: "",
+    });
+    if (animate) this._opening = setTimeout(() => { if (this.visible) this.setData({ stage: "opened" }); }, 850);
+    if (cap.isOpened) return;
+    if (!poll) this._delay = 1000;
+    this.tick(poll);
   },
-  goOpen() {
-    wx.switchTab({ url: "/pages/open/index" });
+  tick(poll = false) {
+    if (!this.visible || !this.data.cap) return;
+    const cd = countdownTo(this.data.cap.openAt);
+    const units = [cd.days, cd.hours, cd.minutes, cd.seconds].map((v, i) => ({ v: pad2(v), label: "天时分秒"[i], key: `${i}:${v}` }));
+    this.setData({ units });
+    if (cd.expired) {
+      if (poll) this.retryLater();
+      else void this.load(true);
+    } else {
+      this._tick = setTimeout(() => this.tick(), Math.min(1000, Math.max(60, Date.parse(this.data.cap.openAt) - Date.now() + 25)));
+    }
+  },
+  retryLater() {
+    this._poll = setTimeout(() => this.load(true), this._delay);
+    this._delay = Math.min(5000, this._delay + 1000);
+  },
+  retry() { this._delay = 1000; void this.load(); },
+  copyCode() { copyCode(this.data.code); },
+  copyLink() { copyLink(this.data.code); },
+  onShareAppMessage() {
+    return { title: this.data.cap ? this.data.cap.title : "HelloTime Pro 时光胶囊", path: detailUrl(this.data.code) };
+  },
+  async favorite() {
+    if (!useAuth.getState().user) return confirmFavorite();
+    if (this.data.favoriteBusy || !this.data.cap) return;
+    const { id, favoritedByMe, favoriteCount } = this.data.cap;
+    const epoch = this._epoch;
+    this.setData({ favoriteBusy: true });
+    try {
+      const result = await useCapsule.getState().toggle(id, favoritedByMe, favoriteCount);
+      if (result && this.alive && this.data.cap && epoch === this._epoch) this.setData({ cap: { ...this.data.cap, ...result } });
+    } catch (error) {
+      if (this.visible && epoch === this._epoch) wx.showToast({ title: error.message, icon: "none" });
+    } finally {
+      if (this.alive) this.setData({ favoriteBusy: false });
+    }
   },
 });

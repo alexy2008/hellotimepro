@@ -1,4 +1,8 @@
 {
-  "usingComponents": {},
-  "navigationBarTitleText": "开启胶囊"
+  "navigationBarTitleText": "开启胶囊",
+  "usingComponents": {
+    "app-header": "/components/app-header/index",
+    "capsule-art": "/components/capsule-art/index",
+    "code-input": "/components/code-input/index"
+  }
 }

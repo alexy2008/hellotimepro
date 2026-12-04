@@ -1,0 +1,8 @@
+<cover-view class="tab-root skin-{{skin}} theme-{{themeMode}}">
+  <cover-view class="tab-frame">
+    <cover-view wx:for="{{tabs}}" wx:key="name" class="tab-item {{selected === item.name ? 'active' : ''}}" data-name="{{item.name}}" bindtap="switchTab" aria-label="{{item.label}}">
+      <cover-view class="tab-icon">{{item.icon}}</cover-view>
+      <cover-view>{{item.label}}</cover-view>
+    </cover-view>
+  </cover-view>
+</cover-view>

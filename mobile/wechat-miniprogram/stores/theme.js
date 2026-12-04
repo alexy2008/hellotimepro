@@ -1,51 +1,42 @@
-// ============================================================
-// 主题状态：dark / light，持久化到 wx.storage。
-// 移植自 mobile/react-native/src/stores/theme.ts。
-// 差异：AsyncStorage（异步）→ wx.getStorageSync/setStorageSync（同步），
-//       故 hydrate 改回同步（更接近 Web 版 localStorage）；页面根节点按 mode
-//       挂 class="app-root theme-{{mode}}"，即切换 WXSS 变量表（见 tokens.wxss）。
-// ============================================================
-
 const { create } = require("../utils/store");
-const { tokens } = require("../tokens/palette");
+const palette = require("../tokens/palette");
+const KEY = "hellotime.appearance";
 
-const KEY = "hellotime.theme";
-
-const useTheme = create((set, get) => ({
-  mode: "dark",
-
-  hydrate: () => {
-    try {
-      const v = wx.getStorageSync(KEY);
-      set({ mode: v === "light" ? "light" : "dark" });
-    } catch (e) {
-      /* 忽略：保持默认 dark */
-    }
-  },
-
-  toggle: () => {
-    const next = get().mode === "dark" ? "light" : "dark";
-    set({ mode: next });
-    try {
-      wx.setStorageSync(KEY, next);
-    } catch (e) {
-      /* 静默 */
-    }
-  },
-
-  setMode: (t) => {
-    set({ mode: t });
-    try {
-      wx.setStorageSync(KEY, t);
-    } catch (e) {
-      /* 静默 */
-    }
-  },
-}));
-
-/** 当前主题调色板（JS 侧取色用：tabBar 选中色、辉光等）。 */
-function palette() {
-  return tokens.semantic[useTheme.getState().mode];
+function save(skin, mode, reduced) {
+  try { wx.setStorageSync(KEY, { skin, mode, reduced }); } catch (_) {}
 }
 
-module.exports = { useTheme, palette };
+const useTheme = create((set, get) => ({
+  skin: "paper",
+  mode: "light",
+  reduced: false,
+  hydrate() {
+    try {
+      const saved = wx.getStorageSync(KEY) || {};
+      set({
+        skin: saved.skin === "amber" ? "amber" : "paper",
+        mode: saved.mode === "dark" ? "dark" : "light",
+        reduced: saved.reduced === true,
+      });
+    } catch (_) {}
+  },
+  update(change) {
+    set(change);
+    const { skin, mode, reduced } = get();
+    save(skin, mode, reduced);
+  },
+  toggle() { get().update({ mode: get().mode === "dark" ? "light" : "dark" }); },
+}));
+
+function appearance() {
+  const { skin, mode, reduced } = useTheme.getState();
+  const colors = palette[skin][mode];
+  return {
+    skin, themeMode: mode, reduced,
+    themeColors: {
+      accent: colors["color-accent"], danger: colors["color-danger"],
+      background: colors["color-bg"],
+    },
+  };
+}
+module.exports = { useTheme, appearance };

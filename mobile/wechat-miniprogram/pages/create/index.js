@@ -1,189 +1,154 @@
-// 创建：移植自 frontends/react-ts/src/pages/CreatePage.tsx（门禁）。
-// AI 推荐/生成 + 标题/正文 + 开启时间选择器 + 快捷预设 + 广场公开开关 + 上锁封存。
-
 const { createPage } = require("../../utils/page");
-const { api, ApiError } = require("../../utils/api");
+const { api } = require("../../utils/api");
 const { useAuth } = require("../../stores/auth");
-const { isoToLocalInput, localInputToIso } = require("../../utils/format");
+const { useTheme } = require("../../stores/theme");
+const { isoToLocalInput, fmtDateTime } = require("../../utils/format");
+const { length, truncate, timeRange, localTimestamp, addCalendarYears } = require("../../utils/rules");
+const { loginUrl, detailUrl, copyCode, copyLink } = require("../../utils/navigation");
 
-function presetTime(spec) {
-  const now = new Date();
-  switch (spec) {
-    case "1m":
-      now.setSeconds(now.getSeconds() + 130);
-      break;
-    case "1h":
-      now.setHours(now.getHours() + 1);
-      break;
-    case "tomorrow9":
-      now.setDate(now.getDate() + 1);
-      now.setHours(9, 0, 0, 0);
-      break;
-    case "1y":
-      now.setFullYear(now.getFullYear() + 1);
-      break;
-    case "y2030":
-      return "2030-01-01T00:00";
-  }
-  return isoToLocalInput(now.toISOString());
-}
-
-const QUICK = [
-  { key: "1m", label: "1 分钟后（测试）" },
-  { key: "1h", label: "1 小时后" },
-  { key: "tomorrow9", label: "明天 9:00" },
-  { key: "1y", label: "1 年后" },
-  { key: "y2030", label: "2030.01.01" },
-];
-
-// "YYYY-MM-DDTHH:mm" ↔ { date, time }
-function splitLocal(local) {
-  return { date: local.slice(0, 10), time: local.slice(11, 16) };
-}
-
-let recoSeq = 0;
+const blank = () => ({ title: "", content: "", openLocal: isoToLocalInput(new Date(Date.now() + 3600000).toISOString()), inPlaza: true });
+function storageKey(id) { return `hellotime.draft.${id}`; }
 
 createPage({
-  data: {
-    hasUser: false,
-    quick: QUICK,
-
-    title: "",
-    content: "",
-    contentLen: 0,
-    openDate: "",
-    openTime: "",
-    inPlaza: true,
-
-    busy: false,
-    err: "",
-    aiBusy: false,
-    aiInfo: "",
-    aiGenerated: false,
-
-    recos: [],
-    recoBusy: false,
-  },
+  tab: "create",
+  data: { ...blank(), hasUser: false, titleLen: 0, contentLen: 0, busy: false, aiBusy: false, recoBusy: false, recos: [], receipt: null },
 
   onLoad() {
-    const init = splitLocal(presetTime("1h"));
-    this.setData({
-      hasUser: !!useAuth.getState().user,
-      openDate: init.date,
-      openTime: init.time,
-    });
-    this._unsubAuth = useAuth.subscribe((s) =>
-      this.setData({ hasUser: !!s.user }),
-    );
+    const sync = (session) => {
+      if (session.epoch === this._epoch) return;
+      this._epoch = session.epoch;
+      this._revision = (this._revision || 0) + 1;
+      this._ai = (this._ai || 0) + 1;
+      clearTimeout(this._seal);
+      this._owner = session.user && session.user.id;
+      let draft = blank();
+      if (this._owner) {
+        try { draft = wx.getStorageSync(storageKey(this._owner)) || draft; } catch (_) {}
+      }
+      this.setData({
+        ...draft, hasUser: !!this._owner, titleLen: length(draft.title), contentLen: length(draft.content), error: "", aiInfo: "",
+        busy: false, aiBusy: false, receipt: null, sealed: false,
+      });
+    };
+    this._unsub = useAuth.subscribe(sync);
+    sync(useAuth.getState());
   },
 
   onShow() {
-    if (useAuth.getState().user && this.data.recos.length === 0) {
-      void this.loadRecos();
+    if (this.data.hasUser && !this.data.recos.length && !this.data.recoBusy) void this.loadRecos();
+  },
+  onHide() {
+    clearTimeout(this._seal);
+    if (this.data.receipt && !this.data.sealed) this.setData({ sealed: true });
+  },
+  onUnload() { clearTimeout(this._seal); if (this._unsub) this._unsub(); },
+  snapshot() {
+    const { title, content, openLocal, inPlaza } = this.data;
+    return { title, content, openLocal, inPlaza };
+  },
+  edit(patch, manual = true) {
+    if (!this._owner) return;
+    this._revision++;
+    if (manual) {
+      this._ai++;
+      this.setData({ aiBusy: false, aiInfo: "", error: "" });
     }
+    this.setData(patch);
+    try { wx.setStorageSync(storageKey(this._owner), this.snapshot()); } catch (_) {}
   },
-
-  onUnload() {
-    if (this._unsubAuth) this._unsubAuth();
+  setTitle(e) {
+    const title = truncate(e.detail.value, 60);
+    this.edit({ title, titleLen: length(title) });
+    return title;
   },
-
-  // ---- 输入 ----
-  onTitleInput(e) {
-    this.setData({ title: e.detail.value });
+  setContent(e) {
+    const content = truncate(e.detail.value, 5000);
+    this.edit({ content, contentLen: length(content) });
+    return content;
   },
-  onContentInput(e) {
-    const v = e.detail.value;
-    this.setData({ content: v, contentLen: v.length });
-  },
-  onDateChange(e) {
-    this.setData({ openDate: e.detail.value });
-  },
-  onTimeChange(e) {
-    this.setData({ openTime: e.detail.value });
-  },
-  applyPreset(e) {
-    const p = splitLocal(presetTime(e.currentTarget.dataset.k));
-    this.setData({ openDate: p.date, openTime: p.time });
-  },
-  togglePlaza(e) {
-    this.setData({ inPlaza: e.detail.value });
-  },
-
-  // ---- AI ----
-  async runAi() {
-    const t = this.data.title.trim();
-    const autoTitle = !t;
-    this.setData({ err: "", aiInfo: "", aiBusy: true });
-    try {
-      const s = await api.suggestCapsule({ title: t || undefined });
-      const p = splitLocal(isoToLocalInput(s.openAt));
-      const patch = {
-        content: s.content,
-        contentLen: s.content.length,
-        openDate: p.date,
-        openTime: p.time,
-        aiGenerated: true,
-      };
-      if (s.title && autoTitle && !this.data.title.trim()) patch.title = s.title;
-      const source =
-        s.generatedBy === "local-template" ? "本地模板（LLM 未启用）" : s.generatedBy;
-      const titleNote =
-        s.title && autoTitle ? "标题与正文均由 AI 生成" : "已为你生成正文";
-      patch.aiInfo = `${titleNote}，建议 ${s.openInDays} 天后开启 · 来源：${source}`;
-      this.setData(patch);
-    } catch (e) {
-      this.setData({
-        err: e instanceof ApiError ? e.message : "AI 生成失败，请稍后重试",
-      });
-    } finally {
-      this.setData({ aiBusy: false });
-    }
-  },
+  setTime(e) { this.edit({ openLocal: e.detail.value }); },
+  setPrivacy(e) { this.edit({ inPlaza: e.detail.value }, false); },
 
   async loadRecos() {
-    const seq = ++recoSeq;
-    this.setData({ recoBusy: true });
+    if (this.data.recoBusy) return;
+    this.setData({ recoBusy: true, recoError: "", recoEmpty: false });
     try {
-      const list = await api.capsuleRecommendations({ count: 4 });
-      if (seq !== recoSeq) return;
-      if (list.items.length > 0) this.setData({ recos: list.items });
-    } catch (e) {
-      /* 推荐失败静默 */
+      const result = await api.capsuleRecommendations({ count: 4, locale: "zh-CN" });
+      if (this.alive) this.setData({ recos: result.items, recoEmpty: result.items.length === 0 });
+    } catch (error) {
+      if (this.alive) this.setData({ recoError: error.message });
     } finally {
-      if (seq === recoSeq) this.setData({ recoBusy: false });
+      if (this.alive) this.setData({ recoBusy: false });
     }
   },
 
   pickReco(e) {
-    const reco = this.data.recos[e.currentTarget.dataset.i];
-    if (!reco) return;
-    this.setData({ title: reco.title, content: "", contentLen: 0, aiGenerated: false });
-    void this.runAi();
-  },
-
-  // ---- 提交 ----
-  async submit() {
-    if (this.data.busy) return;
-    this.setData({ err: "", busy: true });
-    try {
-      const created = await api.createCapsule({
-        title: this.data.title.trim(),
-        content: this.data.content,
-        openAt: localInputToIso(`${this.data.openDate}T${this.data.openTime}`),
-        inPlaza: this.data.inPlaza,
-      });
-      wx.navigateTo({ url: `/pages/capsule/index?code=${created.code}` });
-    } catch (e) {
-      this.setData({ err: e instanceof ApiError ? e.message : "创建失败" });
-    } finally {
-      this.setData({ busy: false });
+    const reco = this.data.recos[e.currentTarget.dataset.index];
+    if (reco) {
+      this.edit({ title: reco.title, titleLen: length(reco.title) });
+      void this.runAI();
     }
   },
 
-  goLogin() {
-    wx.navigateTo({ url: "/pages/login/index" });
+  async runAI() {
+    if (!this._owner || this.data.aiBusy) return;
+    const seq = ++this._ai;
+    const title = this.data.title.trim();
+    this.setData({ aiBusy: true, aiInfo: "", error: "" });
+    try {
+      const result = await api.suggestCapsule(title ? { title } : {});
+      if (!this.alive || seq !== this._ai) return;
+      const suggested = Date.parse(result.openAt);
+      const { min, max } = timeRange();
+      const openLocal = isoToLocalInput(new Date(Math.max(min, Math.min(max, suggested))).toISOString());
+      this.edit({
+        title: title ? this.data.title : result.title, titleLen: title ? this.data.titleLen : length(result.title),
+        content: result.content, contentLen: length(result.content), openLocal,
+        aiInfo: `已生成草稿，建议 ${result.openInDays} 天后开启 · ${result.generatedBy === "local-template" ? "本地模板" : result.generatedBy}`,
+      }, false);
+    } catch (error) {
+      if (this.alive && seq === this._ai) this.setData({ error: error.message });
+    } finally {
+      if (this.alive && seq === this._ai) this.setData({ aiBusy: false });
+    }
   },
-  goRegister() {
-    wx.navigateTo({ url: "/pages/register/index" });
+
+  async submit() {
+    if (!this._owner || this.data.busy || this.data.receipt) return;
+    const { title, content, openLocal, inPlaza } = this.snapshot();
+    const openAt = localTimestamp(openLocal);
+    const now = Date.now();
+    if (!title.trim() || !content.trim()) return this.setData({ error: "请填写标题和正文。" });
+    if (!(openAt > now + 60000 && openAt <= addCalendarYears(now, 10))) return this.setData({ error: "开启时间须晚于当前时间 60 秒，且在 10 个日历年内。" });
+    const revision = this._revision;
+    const epoch = this._epoch;
+    this._ai++;
+    this.setData({ busy: true, aiBusy: false, error: "" });
+    try {
+      const receipt = await api.createCapsule({ title: title.trim(), content: content.trim(), openAt: new Date(openAt).toISOString(), inPlaza });
+      if (!this.alive || epoch !== this._epoch) return;
+      if (revision === this._revision) {
+        try { wx.removeStorageSync(storageKey(this._owner)); } catch (_) {}
+        this.setData({ ...blank(), titleLen: 0, contentLen: 0 });
+      }
+      const sealed = !this.visible || useTheme.getState().reduced;
+      this.setData({ receipt: { ...receipt, date: fmtDateTime(receipt.openAt) }, sealed, aiInfo: "" });
+      if (!sealed) this._seal = setTimeout(() => { if (this.alive) this.setData({ sealed: true }); }, 690);
+    } catch (error) {
+      if (this.alive && epoch === this._epoch) this.setData({ error: error.message });
+    } finally {
+      if (this.alive && epoch === this._epoch) this.setData({ busy: false });
+    }
+  },
+
+  newCapsule() { clearTimeout(this._seal); this.setData({ receipt: null, sealed: false }); },
+  viewCapsule() { wx.navigateTo({ url: detailUrl(this.data.receipt.code) }); },
+  copyCode() { copyCode(this.data.receipt.code); },
+  copyLink() { copyLink(this.data.receipt.code); },
+  login() { wx.navigateTo({ url: loginUrl("create") }); },
+  register() { wx.navigateTo({ url: loginUrl("create", true) }); },
+  onShareAppMessage() {
+    const receipt = this.data.receipt;
+    return receipt ? { title: receipt.title, path: detailUrl(receipt.code) } : { title: "HelloTime Pro", path: "/pages/plaza/index" };
   },
 });

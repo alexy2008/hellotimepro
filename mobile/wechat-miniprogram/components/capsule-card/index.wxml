@@ -1,35 +1,23 @@
-<view class="cc-card" bindtap="onOpen">
-  <view class="cc-head">
-    <avatar-badge name="{{item.creator.nickname}}" avatarId="{{item.creator.avatarId}}" size="32" />
-    <view class="cc-creator">
-      <text class="cc-nick">{{item.creator.nickname}}</text>
-      <text class="cc-code">#{{item.code}}</text>
+<view class="capsule-card card-{{skin}} {{item.isOpened ? 'is-opened' : ''}} {{featured ? 'is-featured' : ''}}" style="--card-ink:{{paint}}" wx:if="{{item}}">
+  <view class="card-main" bindtap="onOpen" aria-role="button" aria-label="{{item.title}}">
+    <view class="stack gap-2 card-copy">
+      <view class="row gap-2 wrap">
+        <text class="state-stamp">{{item.isOpened ? '已开启' : '封存中'}}</text>
+        <text wx:if="{{!item.inPlaza}}" class="hint">未公开</text>
+      </view>
+      <text class="capsule-title">{{item.title}}</text>
+      <text wx:if="{{item.isOpened && item.contentPreview}}" class="card-preview">{{item.contentPreview}}</text>
+      <text wx:else class="hint">{{countdown}} · {{date}}</text>
     </view>
-    <view class="badge {{opened ? 'badge-opened' : 'badge-sealed'}}">
-      {{opened ? '已解封' : '封存中'}}
-    </view>
+    <capsule-art wx:if="{{!item.isOpened || skin === 'amber'}}" skin="{{skin}}" code="{{item.code}}" stage="{{item.isOpened ? 'opened' : 'sealed'}}" small />
+    <view wx:else class="opened-mark" aria-hidden="true">启封</view>
   </view>
-
-  <text class="cc-title">{{item.title}}</text>
-
-  <text wx:if="{{item.contentPreview}}" class="cc-preview">{{item.contentPreview}}</text>
-
-  <view class="cc-foot">
-    <text class="cc-count">⏳ {{countdown}}</text>
-
-    <view wx:if="{{showFavorite}}" class="cc-fav {{item.favoritedByMe ? 'cc-fav-on' : ''}}" catchtap="onFav">
-      <text class="cc-heart">{{item.favoritedByMe ? '♥' : '♡'}}</text>
-      <text class="cc-favnum">{{favCount}}</text>
+  <view wx:if="{{skin === 'amber' && !item.isOpened}}" class="progress"><view class="progress-fill" style="width:{{progress}}%"></view></view>
+  <view class="card-foot row between gap-2">
+    <view class="row gap-2"><avatar-badge skin="{{skin}}" name="{{item.creator.nickname}}" avatar-id="{{item.creator.avatarId}}" size="{{24}}" /><text class="hint">{{item.creator.nickname}}</text></view>
+    <view class="row gap-2">
+      <button size="mini" class="btn btn-sm {{item.favoritedByMe ? 'is-favorite' : ''}}" aria-label="{{item.favoritedByMe ? '取消收藏' : '收藏'}}" bindtap="onFav">{{item.favoritedByMe ? '♥' : '♡'}} {{count}}</button>
+      <button size="mini" wx:if="{{showDelete}}" class="btn btn-sm" bindtap="onDelete">删除</button>
     </view>
-
-    <block wx:if="{{showDelete}}">
-      <view wx:if="{{opened}}" class="cc-fav cc-fav-on">
-        <text class="cc-heart">♥</text>
-        <text class="cc-favnum">{{favCount}}</text>
-      </view>
-      <view wx:else class="cc-del" catchtap="onDelete">
-        <text>撤回</text>
-      </view>
-    </block>
   </view>
 </view>

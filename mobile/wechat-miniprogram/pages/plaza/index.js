@@ -1,109 +1,62 @@
-// 广场：移植自 frontends/react-ts/src/pages/PlazaPage.tsx（移动布局）。
-// 紧凑 hero + 工具条（排序/筛选/搜索）+ 胶囊流 + 分页。
-
 const { createPage } = require("../../utils/page");
 const { usePlaza } = require("../../stores/plaza");
 const { useCapsule } = require("../../stores/capsule");
 const { useAuth } = require("../../stores/auth");
-const { fmtNumber } = require("../../utils/format");
+const { fmtDateTime } = require("../../utils/format");
+const { truncate } = require("../../utils/rules");
+const { openCreate, confirmFavorite, detailUrl } = require("../../utils/navigation");
 
+const FILTERS = [{ key: "all", name: "全部" }, { key: "opened", name: "已开启" }, { key: "unopened", name: "封存中" }];
 createPage({
-  data: {
-    items: [],
-    loading: false,
-    pagination: null,
-    page: 1,
-    sort: "new",
-    filter: "all",
-    q: "",
-    hasUser: false,
-    totalLabel: "",
-  },
-
+  tab: "plaza",
+  data: { filters: FILTERS, now: 0, q: "", items: [], page: 1, sort: "new", filter: "all" },
   onLoad() {
-    this._unsubPlaza = usePlaza.subscribe((s) => {
+    const sync = ({ items, loading, page, pagination, sort, filter, counts, overview, featured, error, overviewError }) => {
       this.setData({
-        items: s.items,
-        loading: s.loading,
-        pagination: s.pagination,
-        page: s.page,
-        sort: s.sort,
-        filter: s.filter,
-        totalLabel: s.pagination ? `共 ${fmtNumber(s.pagination.total)} 条` : "",
+        items, loading, page, pagination, sort, filter, counts, featured, error, overviewError, now: Date.now(),
+        next: overview && overview.nextOpenAt ? fmtDateTime(overview.nextOpenAt) : "—",
+        farthest: overview && overview.farthestOpenAt ? fmtDateTime(overview.farthestOpenAt) : "—",
       });
-    });
-    this._unsubAuth = useAuth.subscribe((s) =>
-      this.setData({ hasUser: !!s.user }),
-    );
-    this.setData({ hasUser: !!useAuth.getState().user });
+      clearTimeout(this._due);
+      if (!this.visible || !overview || !overview.nextOpenAt) return;
+      const delay = Date.parse(overview.nextOpenAt) - Date.now();
+      if (delay <= 2147482500) this._due = setTimeout(() => this.refresh(), Math.max(1500, delay + 200));
+    };
+    this._unsub = usePlaza.subscribe(sync);
+    sync(usePlaza.getState());
   },
-
-  onShow() {
-    // 每次进入广场刷新一遍（反映详情页收藏变化等）
+  onShow() { this.refresh(); },
+  onHide() { clearTimeout(this._due); clearTimeout(this._search); },
+  onUnload() { this.onHide(); if (this._unsub) this._unsub(); },
+  refresh() { clearTimeout(this._search); return usePlaza.getState().refreshAll(); },
+  onSort(e) { this.query({ sort: e.currentTarget.dataset.key }); },
+  onFilter(e) { this.query({ filter: e.currentTarget.dataset.key }); },
+  onSearch(e) {
+    const q = truncate(e.detail.value, 50);
+    this.setData({ q });
+    this.query({ q }, 300);
+    return q;
+  },
+  finishSearch() {
+    clearTimeout(this._search);
     void usePlaza.getState().fetch();
   },
-
-  onUnload() {
-    if (this._unsubPlaza) this._unsubPlaza();
-    if (this._unsubAuth) this._unsubAuth();
+  query(change, delay = 0) {
+    clearTimeout(this._search);
+    const store = usePlaza.getState();
+    store.change(change);
+    if (delay) this._search = setTimeout(() => store.fetch(), delay);
+    else void store.fetch();
   },
-
-  // ---- 工具条 ----
-  onSort(e) {
-    usePlaza.getState().setSort(e.currentTarget.dataset.v);
+  selectPage(e) {
+    this.query({ page: this.data.page + Number(e.currentTarget.dataset.delta) });
   },
-  onFilter(e) {
-    usePlaza.getState().setFilter(e.currentTarget.dataset.v);
-  },
-  onSearchInput(e) {
-    this.setData({ q: e.detail.value });
-  },
-  onSearchConfirm() {
-    usePlaza.getState().setQ(this.data.q);
-  },
-
-  // ---- 分页 ----
-  prevPage() {
-    const p = usePlaza.getState().page;
-    if (p > 1) usePlaza.getState().setPage(p - 1);
-  },
-  nextPage() {
-    const { page, pagination } = usePlaza.getState();
-    if (pagination && page < pagination.totalPages)
-      usePlaza.getState().setPage(page + 1);
-  },
-
-  // ---- 卡片交互 ----
-  onOpenCard(e) {
-    wx.navigateTo({
-      url: `/pages/capsule/index?code=${e.detail.code}`,
-    });
-  },
-  async onFavToggle(e) {
-    if (!useAuth.getState().user) {
-      wx.navigateTo({ url: "/pages/login/index" });
-      return;
-    }
+  openCard(e) { wx.navigateTo({ url: detailUrl(e.detail.code) }); },
+  async favorite(e) {
+    if (!useAuth.getState().user) return confirmFavorite();
     const { id, favoritedByMe } = e.detail;
-    try {
-      await useCapsule.getState().toggleFavorite(id, favoritedByMe);
-    } catch (err) {
-      wx.showToast({ title: err.message || "操作失败", icon: "none" });
-    }
+    try { await useCapsule.getState().toggle(id, favoritedByMe); }
+    catch (error) { if (this.visible) wx.showToast({ title: error.message, icon: "none" }); }
   },
-
-  // ---- CTA ----
-  goCreate() {
-    if (useAuth.getState().user) {
-      wx.switchTab({ url: "/pages/create/index" });
-    } else {
-      wx.navigateTo({ url: "/pages/register/index" });
-    }
-  },
-  goOpen() {
-    wx.switchTab({ url: "/pages/open/index" });
-  },
-  goAbout() {
-    wx.navigateTo({ url: "/pages/about/index" });
-  },
+  goCreate: openCreate,
 });

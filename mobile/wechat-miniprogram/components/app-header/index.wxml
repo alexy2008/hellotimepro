@@ -1,0 +1,14 @@
+<view class="chrome" style="padding-top:{{top}}px">
+  <view class="title-line" style="height:{{rowHeight}}px;padding-right:{{reserved}}px">
+    <button size="mini" wx:if="{{back}}" class="icon-button" aria-label="返回" bindtap="goBack">‹</button>
+    <button size="mini" wx:if="{{about}}" class="icon-button" aria-label="关于" bindtap="goAbout">ⓘ</button>
+    <text class="chrome-title">{{title}}</text>
+  </view>
+  <view class="appearance">
+    <view class="skin-pick" aria-label="主题">
+      <button size="mini" class="skin-button {{skin === 'paper' ? 'chosen' : ''}}" aria-label="时笺" data-skin="paper" bindtap="selectSkin">时笺</button>
+      <button size="mini" class="skin-button {{skin === 'amber' ? 'chosen' : ''}}" aria-label="琥珀" data-skin="amber" bindtap="selectSkin">琥珀</button>
+    </view>
+    <button size="mini" class="icon-button" aria-label="切换明暗" bindtap="toggleMode">{{mode === 'light' ? '☾' : '☀'}}</button>
+  </view>
+</view>

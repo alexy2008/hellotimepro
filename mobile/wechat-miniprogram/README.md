@@ -1,115 +1,52 @@
-# HelloTime Pro · 微信小程序端（原生框架）
+# HelloTime Pro · 微信小程序 2.0
 
-移动端 5 个实现里的第 5 个，也是全项目最后一个客户端。用**微信小程序原生框架**
-（`App` / `Page` / `Component` + WXML / WXSS + `wx.request` + `setData`）实现整套时光胶囊
-产品——不借助 Taro / uni-app 等任何第三方框架，直接吃小程序平台原语。
+原生微信小程序，使用 WXML、WXSS、JavaScript 和 `wx.request`。功能对照 [React Native](../react-native/README.md)，手机布局和动效对照 [iOS 原生端](../ios/README.md)，接口遵循 [2.0 API 契约](../../spec/api/openapi.yaml)。
 
-它与 `frontends/react-ts` 是一组**「同逻辑、异视图」**的对照：业务逻辑层（JWT 刷新单飞、
-收藏计数、胶囊开启判定、类型契约）从 Web React 前端近逐字移植，只是承载它的不再是
-React + zustand，而是一个 40 行的手搓可观察 store；视图层则按小程序 IA（底部 `tabBar` +
-页面栈）完全重建。
+## 启动与检查
 
-> 术语对照：`frontends/react-ts` 把同一套 store/api 渲染成 **DOM**；`mobile/react-native`
-> 渲染成 **RN 原生组件**；本端渲染成 **小程序原生组件**——三者共享逻辑与设计令牌，视图层分叉。
-
-## 快速开始
+在仓库根目录运行。
 
 ```bash
-# 后端（任选其一）＋反代 :9080
-./scripts/hello start fastapi
-./scripts/hello switch fastapi
-
-# 校验（离线可跑，无需开发者工具）：令牌 codegen + 结构/JSON/JS 语法冒烟
-cd mobile/wechat-miniprogram && ./build
-
-# 运行（需微信开发者工具）：用 DevTools CLI 打开工程 → 模拟器起 → wx.request 直连 :9080
 ./scripts/hello start wechat
-# 或手动：在微信开发者工具里「导入项目」，目录选 mobile/wechat-miniprogram
+./scripts/hello logs wechat
+./scripts/hello stop wechat
 ```
 
-`hello status` 里 `wechat` 显示为 `native`（`port: None`）：无 dev server 端口，以 `run`
-进程存活判活（同 `ios` / `android` / `desktop/swiftui`）。
+打开正式 AppID 工程前，先在微信开发者工具扫码登录，并在「设置 → 安全」开启服务端口。工程路径为 `mobile/wechat-miniprogram`，也可在开发者工具中导入后点击「编译」。模拟器通过 `http://127.0.0.1:9080` 连接已有后端。「关于」显示实际 API 版本和数据库。外部设备联调使用接收方可访问的 HTTPS 地址，并配置 `request` 合法域名。
 
-## 运行前置（微信开发者工具）
+在小程序目录运行。
 
-原生小程序不能像其它端那样纯命令行编译运行——它由**微信开发者工具**（DevTools）内置的
-模拟器 / 微信运行时解释执行。因此：
+```bash
+./build
+./test
+```
 
-1. 安装[微信开发者工具](https://developers.weixin.qq.com/miniprogram/dev/devtools/download.html)（macOS）。
-2. 打开工具 → **设置 → 安全 → 开启「服务端口」**（供 `cli` 调用），首次需扫码登录。
-3. `./run`（或 `hello start wechat`）会调 `cli open --project .` 打开本工程；也可在工具里
-   直接「导入项目」。
-4. **appid**：`project.config.json` 默认 `touristappid`。游客模式下 `wx.request` 受限，
-   要联网请在工具里改用你自己的 **AppID** 或**测试号**（工具会写入被 gitignore 的
-   `project.private.config.json`，不污染仓库）。
+两个命令使用 Node.js 和 `rsvg-convert`（librsvg）。本机有微信编译器时，`./build` 同时编译 WXML 和 WXSS。详见[技术指南](TECHNICAL_GUIDE.md)。
 
-### 本地 HTTP 放行
+## 2.0 功能
 
-小程序默认只允许 https 且校验合法域名。本项目开发直连宿主 `http://127.0.0.1:9080`，
-已在 `project.config.json` 里 `setting.urlCheck: false`（不校验合法域名）。工具右上角
-「详情 → 本地设置」也可勾选「不校验合法域名、web-view、TLS、HTTPS 证书」。
-
-> ⚠️ 上线版必须走 https，并在小程序管理后台把 `request` 合法域名配置好——`urlCheck: false`
-> 仅用于本地开发。
-
-### 后端地址为什么是 127.0.0.1（不是 10.0.2.2）
-
-小程序模拟器跑在**宿主 macOS 进程**内，与后端同机，故直连 `127.0.0.1:9080`；这与
-Android 模拟器（独立 VM，宿主别名 `10.0.2.2`）不同。真机预览需改 `config.js` 的
-`API_BASE` 为局域网 IP。
-
-## 功能对齐（与 react-ts 参考前端一致）
-
-| 能力 | 页面 |
+| 功能 | 小程序行为 |
 |---|---|
-| 广场：排序（新/热）/ 筛选 / 搜索 / 分页 | `pages/plaza` |
-| 用码开启（8 位码）→ 详情 | `pages/open` → `pages/capsule` |
-| 胶囊详情：实时倒计时 + 到期自动开启轮询 + 复制码 / 分享 / 收藏 | `pages/capsule` |
-| 创建：AI 生成 / 灵感推荐 + 日期时间选择 + 快捷预设 + 广场公开开关（门禁） | `pages/create` |
-| 我的：资料卡 + 我创建的 / 我收藏的 + 撤回 + 分页（门禁） | `pages/me` |
-| 账号设置：改昵称 / 头像 + 改密码（改后自动登出，门禁） | `pages/settings` |
-| 登录 / 注册（头像必选） | `pages/login` / `pages/register` |
-| 关于：产品简介 + 端 / 后端技术栈（from `/health`） | `pages/about` |
-| 明暗主题（持久化）| 每页右上角切换 |
+| 时笺、琥珀 | 独立保存皮肤与明暗偏好。时笺用邮票头像、纸张、方角搜索筛选／AI 推荐／底栏。琥珀用渐变圆形头像、圆角控件、彩色舱体与发光进度。换肤保留输入、筛选与当前页面。 |
+| 广场 | 支持标题或作者搜索、最新和最热、三种状态筛选、分页和重试。精选取最热的未开启胶囊，最近／最远开启时间按全广场统计。 |
+| 创建 | 账号草稿、主题推荐、AI 代笔、公开开关。时笺用时间标尺，琥珀用十年星轨和时钟表盘，两者均可从日历和系统时间控件精确选时。封存回执支持复制胶囊码、复制 Web 链接和微信转发。 |
+| 开启 | 广场和开启页共用八位输码组件，支持整码粘贴。倒计时归零向后端复核，确认后时笺裂蜡折信、琥珀开舱。找不到胶囊时结束轮询。 |
+| 收藏与账号 | 匿名创建或收藏先确认，登录与注册保留回跳目标。我的空间含六项统计、创建与收藏列表、加载更多、删除确认、v2 头像、改昵称和改密码。已登录用户可收藏自己或他人的未公开胶囊。 |
+| 无障碍 | 常用控件带读屏标签。「我的」可打开「减少动效」，并保留日历及系统时间选择器作为标尺和表盘的操作入口。 |
 
-## 目录结构
+## 2.0 迁移笔记
 
-```
-app.js / app.json / app.wxss   小程序入口：启动 hydrate 主题+鉴权；tabBar；全局共享类
-config.js                       API_BASE（127.0.0.1:9080）
-project.config.json             DevTools 工程配置（urlCheck 关、appid 占位）
-utils/
-  store.js       40 行可观察 store（getState/setState/subscribe，zustand vanilla 同形）
-  page.js        createPage 工厂：给每页自动接主题（根节点 theme-{{mode}} 类）
-  api.js         API 客户端（wx.request 版；refresh 单飞 + 401 重放 + Envelope 解包）
-  format.js      倒计时 / 时间 / 数字格式化
-  avatar.js      头像 URL（SVG，见下方限制）
-stores/          auth / plaza / capsule / theme —— 从 react-ts 移植的业务逻辑
-tokens/          palette.js + tokens.wxss（codegen 产物，勿手改）
-assets/avatars/  10 个头像 PNG（codegen 产物，勿手改，见下方「头像渲染」）
-components/
-  avatar-badge   头像组件（本地 PNG，加载失败回退色底 + 首字）
-  capsule-card   广场 / 我的 列表卡片
-pages/           plaza / open / create / me / login / register / capsule / settings / about
-run / build      hello 集成脚本
-```
+- 样式令牌和头像由小程序目录内的生成器读取 `spec/tokens/skins.json` 与 `spec/avatars/v2/`。两套头像分别栅格化为 PNG，供微信 `image` 显示。
+- 开发者工具的部分版本在正式 AppID 需要重新登录时仍返回退出码 0。启动脚本同时检查 CLI 的报错输出。
+- 测试使用独立目录中的游客 AppID 工程，联调地址指向隔离后端。正式 AppID 继续保存在项目配置里。
 
-## 头像渲染：预烘焙 PNG，而非色块降级
+## 2.0 验证记录 · 2026-12-04
 
-小程序原生 `<image>` 不支持渲染 SVG，无法像其它原生端（iOS SVGView / Flutter flutter_svg /
-RN react-native-svg）那样直接显示 `spec/avatars/*.svg`。这里没有停在「色块+首字」的降级，
-而是用 [scripts/gen-avatars-miniprogram](../../scripts/gen-avatars-miniprogram)（`rsvg-convert`，
-`brew install librsvg`）在 codegen 阶段把 `spec/avatars` 的 10 个头像预渲染成 256×256 PNG，
-存进 `assets/avatars/`，`avatar-badge` 组件 `<image>` 直接加载本地文件——视觉上与其它端一致。
+| 环境 | 实测结果 |
+|---|---|
+| 本地构建 | 工程和 JS 校验通过。微信开发者工具 WXML／WXSS 编译通过，2.0 令牌和 v2 PNG 一致性校验通过。逻辑测试 8/8。 |
+| 开发者工具 2.01.2510290 · 游客模拟器 | 实际渲染时笺和琥珀的浅色与深色，检查顶部换肤控件、底栏、广场卡片和头像。用默认代理读取 API 2.0.0 的广场。 |
+| PostgreSQL 追加复验 | 小程序端调整时笺标尺和琥珀表盘，切换主题时开启时间保留。换肤保留资料表单，修改头像及昵称后保存，改密后重新登录成功。 |
+| FastAPI · 独立 SQLite 和 PostgreSQL | 两套数据库均实测字面搜索、状态筛选、匿名创建确认、注册回跳、受控 AI 推荐与代笔、私有封存、复制胶囊码、收藏、个人统计、退出隔离和半码换肤。SQLite 实测琥珀开舱，PostgreSQL 实测时笺启封，两条链路均等待实际到期、核对正文、作者删除后验证旧码 404。 |
 
-`./run` / `./build` 都会先跑一遍这个 codegen（同源保证：重新生成后 `git diff` 应为空）。
-`rsvg-convert` 未安装时脚本打印警告并跳过（不阻塞 build），组件在 `<image>` `binderror`
-时自动回退到「品牌色底 + 首字」的确定性徽章——这是兜底，不是常态。`about` 页的技术栈图标
-（无固定小集合、非本项目资产）仍用文本名+版本呈现。
-
-## 已知平台限制
-
-- **验证方式**：小程序窗口在 Playwright 与常规 CLI 之外，以「后端日志出现
-  `GET /api/v1/plaza/capsules`、`/avatars`、`/health` 200」佐证连通（同 ios/android 原生端）。
-
-设计令牌 codegen 与逻辑移植细节见 [TECHNICAL_GUIDE.md](TECHNICAL_GUIDE.md)。
+正式 AppID 已在扫码登录后通过开发管理器打开。微信开发者工具模拟器已加载广场与精选，「关于」显示 API 2.0.0 和 PostgreSQL 16。微信真机联网和转发、真实 AI 模型仍待验证。
