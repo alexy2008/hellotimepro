@@ -150,3 +150,13 @@ class ApiException(
 ) : Exception(message) {
     val isUnauthorized: Boolean get() = status == 401 || errorCode == "UNAUTHORIZED"
 }
+
+
+@Serializable
+data class PlazaStats(val counts: Map<String, Int>, val farthestOpenAt: String?, val nextOpenAt: String?)
+
+@Serializable
+data class MyStats(
+    val created: Int, val opened: Int, val unopened: Int, val inPlaza: Int,
+    val favoritesReceived: Int, val favoritesGiven: Int,
+)

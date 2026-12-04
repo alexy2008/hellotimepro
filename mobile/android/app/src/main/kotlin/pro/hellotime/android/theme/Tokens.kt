@@ -1,23 +1,10 @@
-// ============================================================
-// 自动生成 · 请勿手改 (AUTO-GENERATED — DO NOT EDIT)
-//
-// 由 scripts/gen-tokens-android 从 spec/tokens/tokens.json 生成。
-// 重新生成：node scripts/gen-tokens-android
-// 源（事实源）：spec/styles/tokens.css → spec/tokens/tokens.json
-//
-// rem 已折算为 px Float（1rem=16px）；颜色→Color、渐变→Brush、
-// 辉光→Color + <名>Blur。消费入口见 theme/Theme.kt。
-// ============================================================
+// 由 scripts/gen-tokens.mjs 根据 spec/tokens/skins.json 和 v2 头像目录生成。
 package pro.hellotime.android.theme
 
-import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
 
-/** 间距 / 圆角 / 字号 / 布局（主题无关 px 常量）。 */
 object AppSize {
-    const val s0 = 0f
     const val s1 = 4f
     const val s2 = 8f
     const val s3 = 12f
@@ -29,232 +16,220 @@ object AppSize {
     const val s12 = 48f
     const val s16 = 64f
     const val s20 = 80f
-
-    const val radiusXs = 2f
-    const val radiusSm = 4f
-    const val radiusMd = 8f
-    const val radiusLg = 12f
-    const val radiusXl = 16f
-    const val radius2xl = 24f
-    const val radiusFull = 9999f
-
-    const val fsXs = 12f
-    const val fsSm = 14f
-    const val fsBase = 16f
-    const val fsLg = 18f
+    const val s24 = 96f
+    const val fsXs = 12.5f
+    const val fsSm = 13.5f
+    const val fsBase = 15f
+    const val fsLg = 17f
     const val fsXl = 20f
-    const val fs2xl = 24f
+    const val fs2xl = 26f
     const val fs3xl = 30f
-    const val fs4xl = 36f
-    const val fs5xl = 48f
-
-    const val containerMax = 1200f
-    const val containerNarrow = 720f
-    const val headerHeight = 64f
-    const val footerHeight = 64f
 }
 
-/** 字体族（fallback 列表）与字重。 */
-object AppFont {
-    val sans = listOf("Inter", "HarmonyOS Sans SC", "PingFang SC", "-apple-system", "Segoe UI", "Roboto", "Helvetica Neue", "Noto Sans CJK SC", "sans-serif")
-    val mono = listOf("JetBrains Mono", "Fira Code", "SF Mono", "Menlo", "Consolas", "monospace")
-    val display = listOf("Orbitron", "Exo 2", "Inter", "HarmonyOS Sans SC", "PingFang SC", "sans-serif")
-
-    val regular = FontWeight(400)
-    val medium = FontWeight(500)
-    val semibold = FontWeight(600)
-    val bold = FontWeight(700)
-}
-
-/** 语义色板（每主题一套；字段由 codegen 生成）。 */
 class SemanticColors(
     val surface0: Color,
     val surface1: Color,
     val surface2: Color,
     val surface3: Color,
     val surfaceRaised: Color,
-    val surfaceOverlay: Color,
     val borderSubtle: Color,
     val borderDefault: Color,
-    val borderStrong: Color,
-    val borderFocus: Color,
     val textPrimary: Color,
     val textSecondary: Color,
     val textMuted: Color,
     val textDisabled: Color,
-    val textInverse: Color,
     val textLink: Color,
-    val textLinkHover: Color,
     val brandPrimary: Color,
     val brandHover: Color,
-    val brandPressed: Color,
-    val brandSubtle: Color,
     val brandOn: Color,
     val accentPrimary: Color,
-    val accentHover: Color,
-    val accentSubtle: Color,
-    val accentOn: Color,
     val signalPrimary: Color,
-    val signalHover: Color,
-    val signalSubtle: Color,
     val signalOn: Color,
+    val signalSubtle: Color,
     val successBg: Color,
     val successFg: Color,
-    val successBorder: Color,
     val successSolid: Color,
     val successOn: Color,
-    val warningBg: Color,
     val warningFg: Color,
-    val warningBorder: Color,
-    val warningSolid: Color,
     val dangerBg: Color,
     val dangerFg: Color,
-    val dangerBorder: Color,
     val dangerSolid: Color,
-    val plazaCardBg: Color,
-    val plazaCardHover: Color,
-    val plazaCardBorder: Color,
-    val plazaDivider: Color,
-    val plazaGlow: Color,
-    val capsuleSealedBorder: Color,
+    val dangerBorder: Color,
     val capsuleSealedAccent: Color,
-    val capsuleSealedGlow: Color,
-    val capsuleSealedGlowBlur: Float,
-    val capsuleOpenedSubtle: Color,
-    val capsuleOpenedBorder: Color,
     val capsuleOpenedAccent: Color,
-    val capsuleOpenedGlow: Color,
-    val capsuleOpenedGlowBlur: Float,
     val favoriteActive: Color,
     val favoriteInactive: Color,
     val gradientBrandHero: Brush,
-    val gradientBrandSubtle: Brush,
+    val radiusSm: Float,
+    val radiusMd: Float,
+    val radiusLg: Float,
 )
 
-val darkColors = SemanticColors(
-    surface0 = Color(0xFF06060C),
-    surface1 = Color(0xFF0D0D15),
-    surface2 = Color(0xFF181824),
-    surface3 = Color(0xFF262635),
-    surfaceRaised = Color(0xFF181824),
-    surfaceOverlay = Color(0xB806060C),
-    borderSubtle = Color(0xFF262635),
-    borderDefault = Color(0xFF3A3A4D),
-    borderStrong = Color(0xFF55556A),
-    borderFocus = Color(0xFF8467FF),
-    textPrimary = Color(0xFFF7F7FB),
-    textSecondary = Color(0xFFD7D7E2),
-    textMuted = Color(0xFF80808F),
-    textDisabled = Color(0xFF55556A),
-    textInverse = Color(0xFF0D0D15),
-    textLink = Color(0xFF40E4FF),
-    textLinkHover = Color(0xFF80EFFF),
-    brandPrimary = Color(0xFF6B46FF),
-    brandHover = Color(0xFF8467FF),
-    brandPressed = Color(0xFF5A34EE),
-    brandSubtle = Color(0xFF341A8F),
-    brandOn = Color(0xFFF7F7FB),
-    accentPrimary = Color(0xFFFF2D91),
-    accentHover = Color(0xFFFF4FA0),
-    accentSubtle = Color(0xFF7E0844),
-    accentOn = Color(0xFFF7F7FB),
-    signalPrimary = Color(0xFF14D4F0),
-    signalHover = Color(0xFF40E4FF),
-    signalSubtle = Color(0xFF004B59),
-    signalOn = Color(0xFF06060C),
-    successBg = Color(0xFF08402A),
-    successFg = Color(0xFF5ED49A),
-    successBorder = Color(0xFF0F6B41),
-    successSolid = Color(0xFF1AA866),
-    successOn = Color(0xFF06060C),
-    warningBg = Color(0xFF5A3700),
-    warningFg = Color(0xFFFFC14A),
-    warningBorder = Color(0xFFA46400),
-    warningSolid = Color(0xFFF29D0A),
-    dangerBg = Color(0xFF4A1A1A),
-    dangerFg = Color(0xFFD47A7A),
-    dangerBorder = Color(0xFF8A2E2E),
-    dangerSolid = Color(0xFFB84040),
-    plazaCardBg = Color(0xFF0D0D15),
-    plazaCardHover = Color(0xFF181824),
-    plazaCardBorder = Color(0xFF262635),
-    plazaDivider = Color(0xFF181824),
-    plazaGlow = Color(0x596B46FF),
-    capsuleSealedBorder = Color(0xFF00B8D4),
-    capsuleSealedAccent = Color(0xFF40E4FF),
-    capsuleSealedGlow = Color(0x7314D4F0),
-    capsuleSealedGlowBlur = 24f,
-    capsuleOpenedSubtle = Color(0xFF08402A),
-    capsuleOpenedBorder = Color(0xFF1AA866),
-    capsuleOpenedAccent = Color(0xFF5ED49A),
-    capsuleOpenedGlow = Color(0x615ED49A),
-    capsuleOpenedGlowBlur = 18f,
-    favoriteActive = Color(0xFFFF2D91),
-    favoriteInactive = Color(0xFF80808F),
-    gradientBrandHero = Brush.linearGradient(colorStops = arrayOf(0f to Color(0xFF40E4FF), 0.5f to Color(0xFFFF4FA0), 1f to Color(0xFF5ED49A)), start = Offset.Zero, end = Offset.Infinite),
-    gradientBrandSubtle = Brush.linearGradient(listOf(Color(0x2614D4F0), Color(0x1AFF4FA0), Color(0x145ED49A)), start = Offset.Zero, end = Offset.Infinite),
+internal val paperLight = SemanticColors(
+    surface0 = Color(0xFFf3efe5),
+    surface1 = Color(0xFFfaf7f0),
+    surface2 = Color(0xFFfaf7f0),
+    surface3 = Color(0xFFeae4d6),
+    surfaceRaised = Color(0xFFfaf7f0),
+    borderSubtle = Color(29, 27, 24, 28),
+    borderDefault = Color(29, 27, 24, 61),
+    textPrimary = Color(0xFF1d1b18),
+    textSecondary = Color(0xFF4c4841),
+    textMuted = Color(0xFF736d62),
+    textDisabled = Color(0xFF736d62),
+    textLink = Color(0xFF28516c),
+    brandPrimary = Color(0xFFc13a25),
+    brandHover = Color(0xFFc13a25),
+    brandOn = Color(0xFFfff6ea),
+    accentPrimary = Color(0xFF94701f),
+    signalPrimary = Color(0xFFc13a25),
+    signalOn = Color(0xFFf3efe5),
+    signalSubtle = Color(193, 58, 37, 20),
+    successBg = Color(46, 106, 84, 26),
+    successFg = Color(0xFF2e6a54),
+    successSolid = Color(0xFF2e6a54),
+    successOn = Color(0xFFf3efe5),
+    warningFg = Color(0xFF94701f),
+    dangerBg = Color(193, 58, 37, 20),
+    dangerFg = Color(0xFFc13a25),
+    dangerSolid = Color(0xFFc13a25),
+    dangerBorder = Color(0xFFc13a25),
+    capsuleSealedAccent = Color(0xFFc13a25),
+    capsuleOpenedAccent = Color(0xFF28516c),
+    favoriteActive = Color(0xFFc13a25),
+    favoriteInactive = Color(0xFF736d62),
+    gradientBrandHero = Brush.linearGradient(listOf(Color(0xFF1d1b18), Color(0xFF1d1b18))),
+    radiusSm = 4f,
+    radiusMd = 8f,
+    radiusLg = 8f,
 )
 
-val lightColors = SemanticColors(
-    surface0 = Color(0xFFF7F7FB),
-    surface1 = Color(0xFFFFFFFF),
-    surface2 = Color(0xFFEEEEF4),
-    surface3 = Color(0xFFD7D7E2),
-    surfaceRaised = Color(0xFFFFFFFF),
-    surfaceOverlay = Color(0x7A0D0D15),
-    borderSubtle = Color(0xFFD7D7E2),
-    borderDefault = Color(0xFFB0B0C0),
-    borderStrong = Color(0xFF80808F),
-    borderFocus = Color(0xFF6B46FF),
-    textPrimary = Color(0xFF0D0D15),
-    textSecondary = Color(0xFF262635),
-    textMuted = Color(0xFF55556A),
-    textDisabled = Color(0xFF80808F),
-    textInverse = Color(0xFFF7F7FB),
-    textLink = Color(0xFF5A34EE),
-    textLinkHover = Color(0xFF6B46FF),
-    brandPrimary = Color(0xFF5A34EE),
-    brandHover = Color(0xFF6B46FF),
-    brandPressed = Color(0xFF4824C4),
-    brandSubtle = Color(0xFFE4DCFF),
-    brandOn = Color(0xFFFFFFFF),
-    accentPrimary = Color(0xFFE01778),
-    accentHover = Color(0xFFFF2D91),
-    accentSubtle = Color(0xFFFFD9EC),
-    accentOn = Color(0xFFFFFFFF),
-    signalPrimary = Color(0xFF0090A8),
-    signalHover = Color(0xFF00B8D4),
-    signalSubtle = Color(0xFFBFF7FF),
-    signalOn = Color(0xFFFFFFFF),
-    successBg = Color(0xFFE8FBF1),
-    successFg = Color(0xFF0F6B41),
-    successBorder = Color(0xFF5ED49A),
-    successSolid = Color(0xFF1AA866),
-    successOn = Color(0xFFFFFFFF),
-    warningBg = Color(0xFFFFF5E0),
-    warningFg = Color(0xFFA46400),
-    warningBorder = Color(0xFFFFC14A),
-    warningSolid = Color(0xFFF29D0A),
-    dangerBg = Color(0xFFFDF0F0),
-    dangerFg = Color(0xFF8A2E2E),
-    dangerBorder = Color(0xFFD47A7A),
-    dangerSolid = Color(0xFFB84040),
-    plazaCardBg = Color(0xFFFFFFFF),
-    plazaCardHover = Color(0xFFF7F7FB),
-    plazaCardBorder = Color(0xFFD7D7E2),
-    plazaDivider = Color(0xFFEEEEF4),
-    plazaGlow = Color(0x2E6B46FF),
-    capsuleSealedBorder = Color(0xFF00B8D4),
-    capsuleSealedAccent = Color(0xFF006D80),
-    capsuleSealedGlow = Color(0x3800B8D4),
-    capsuleSealedGlowBlur = 18f,
-    capsuleOpenedSubtle = Color(0xFFC2F2D8),
-    capsuleOpenedBorder = Color(0xFF1AA866),
-    capsuleOpenedAccent = Color(0xFF0F6B41),
-    capsuleOpenedGlow = Color(0x335ED49A),
-    capsuleOpenedGlowBlur = 12f,
-    favoriteActive = Color(0xFFFF2D91),
-    favoriteInactive = Color(0xFF80808F),
-    gradientBrandHero = Brush.linearGradient(colorStops = arrayOf(0f to Color(0xFF14D4F0), 0.5f to Color(0xFFFF2D91), 1f to Color(0xFF1AA866)), start = Offset.Zero, end = Offset.Infinite),
-    gradientBrandSubtle = Brush.linearGradient(listOf(Color(0x1A14D4F0), Color(0x12FF2D91), Color(0x0F1AA866)), start = Offset.Zero, end = Offset.Infinite),
+internal val paperDark = SemanticColors(
+    surface0 = Color(0xFF131210),
+    surface1 = Color(0xFF1c1a17),
+    surface2 = Color(0xFF1c1a17),
+    surface3 = Color(0xFF0d0c0b),
+    surfaceRaised = Color(0xFF1c1a17),
+    borderSubtle = Color(236, 229, 214, 26),
+    borderDefault = Color(236, 229, 214, 56),
+    textPrimary = Color(0xFFece5d6),
+    textSecondary = Color(0xFFb9b1a1),
+    textMuted = Color(0xFF8c8577),
+    textDisabled = Color(0xFF8c8577),
+    textLink = Color(0xFF8fb6d1),
+    brandPrimary = Color(0xFFe2573c),
+    brandHover = Color(0xFFe2573c),
+    brandOn = Color(0xFFfff6ea),
+    accentPrimary = Color(0xFFd6b36a),
+    signalPrimary = Color(0xFFe2573c),
+    signalOn = Color(0xFF171512),
+    signalSubtle = Color(226, 87, 60, 33),
+    successBg = Color(132, 194, 168, 31),
+    successFg = Color(0xFF84c2a8),
+    successSolid = Color(0xFF84c2a8),
+    successOn = Color(0xFF131210),
+    warningFg = Color(0xFFd6b36a),
+    dangerBg = Color(226, 87, 60, 33),
+    dangerFg = Color(0xFFe2573c),
+    dangerSolid = Color(0xFFe2573c),
+    dangerBorder = Color(0xFFe2573c),
+    capsuleSealedAccent = Color(0xFFe2573c),
+    capsuleOpenedAccent = Color(0xFF8fb6d1),
+    favoriteActive = Color(0xFFe2573c),
+    favoriteInactive = Color(0xFF8c8577),
+    gradientBrandHero = Brush.linearGradient(listOf(Color(0xFFece5d6), Color(0xFFece5d6))),
+    radiusSm = 4f,
+    radiusMd = 8f,
+    radiusLg = 8f,
+)
+
+internal val amberLight = SemanticColors(
+    surface0 = Color(0xFFfaf5ea),
+    surface1 = Color(0xFFfffdf7),
+    surface2 = Color(255, 255, 255, 245),
+    surface3 = Color(255, 255, 255, 184),
+    surfaceRaised = Color(0xFFfffdf7),
+    borderSubtle = Color(74, 52, 120, 33),
+    borderDefault = Color(74, 52, 120, 66),
+    textPrimary = Color(0xFF221a3a),
+    textSecondary = Color(0xFF5a5378),
+    textMuted = Color(0xFF837d9e),
+    textDisabled = Color(0xFF837d9e),
+    textLink = Color(0xFF0b8fb3),
+    brandPrimary = Color(0xFFe8870e),
+    brandHover = Color(0xFFb45f06),
+    brandOn = Color(0xFF2b1500),
+    accentPrimary = Color(0xFF5b46e5),
+    signalPrimary = Color(0xFFb45f06),
+    signalOn = Color(0xFF2b1500),
+    signalSubtle = Color(232, 135, 14, 31),
+    successBg = Color(24, 138, 77, 28),
+    successFg = Color(0xFF188a4d),
+    successSolid = Color(0xFF188a4d),
+    successOn = Color(0xFFfaf5ea),
+    warningFg = Color(0xFF5b46e5),
+    dangerBg = Color(214, 64, 63, 26),
+    dangerFg = Color(0xFFd6403f),
+    dangerSolid = Color(0xFFd6403f),
+    dangerBorder = Color(0xFFd6403f),
+    capsuleSealedAccent = Color(0xFFb45f06),
+    capsuleOpenedAccent = Color(0xFF188a4d),
+    favoriteActive = Color(0xFFe0335f),
+    favoriteInactive = Color(0xFF837d9e),
+    gradientBrandHero = Brush.linearGradient(listOf(Color(0xFFffdc85), Color(0xFFffae45), Color(0xFFff7b4a))),
+    radiusSm = 12f,
+    radiusMd = 18f,
+    radiusLg = 26f,
+)
+
+internal val amberDark = SemanticColors(
+    surface0 = Color(0xFF080b1a),
+    surface1 = Color(0xFF131734),
+    surface2 = Color(27, 32, 68, 219),
+    surface3 = Color(255, 255, 255, 11),
+    surfaceRaised = Color(0xFF131734),
+    borderSubtle = Color(255, 255, 255, 23),
+    borderDefault = Color(255, 255, 255, 46),
+    textPrimary = Color(0xFFeef0fb),
+    textSecondary = Color(0xFFabb2d1),
+    textMuted = Color(0xFF767ea3),
+    textDisabled = Color(0xFF767ea3),
+    textLink = Color(0xFF62d6f5),
+    brandPrimary = Color(0xFFffb648),
+    brandHover = Color(0xFFffc875),
+    brandOn = Color(0xFF2b1500),
+    accentPrimary = Color(0xFF9b8cff),
+    signalPrimary = Color(0xFFffc875),
+    signalOn = Color(0xFF2b1500),
+    signalSubtle = Color(255, 182, 72, 33),
+    successBg = Color(79, 220, 143, 33),
+    successFg = Color(0xFF4fdc8f),
+    successSolid = Color(0xFF4fdc8f),
+    successOn = Color(0xFF080b1a),
+    warningFg = Color(0xFF9b8cff),
+    dangerBg = Color(255, 122, 112, 33),
+    dangerFg = Color(0xFFff7a70),
+    dangerSolid = Color(0xFFff7a70),
+    dangerBorder = Color(0xFFff7a70),
+    capsuleSealedAccent = Color(0xFFffc875),
+    capsuleOpenedAccent = Color(0xFF4fdc8f),
+    favoriteActive = Color(0xFFff6f91),
+    favoriteInactive = Color(0xFF767ea3),
+    gradientBrandHero = Brush.linearGradient(listOf(Color(0xFFffdc85), Color(0xFFffae45), Color(0xFFff7b4a))),
+    radiusSm = 12f,
+    radiusMd = 18f,
+    radiusLg = 26f,
+)
+
+internal val avatarColors = mapOf(
+    "neo" to Color(0xFF4a7c59),
+    "specter" to Color(0xFF7a6a9c),
+    "glyph" to Color(0xFF2f607f),
+    "pulse" to Color(0xFFb24a5c),
+    "circuit" to Color(0xFF3b7c76),
+    "nova" to Color(0xFFb07f24),
+    "oracle" to Color(0xFF444f92),
+    "drift" to Color(0xFF66757f),
+    "echo" to Color(0xFFa3613a),
+    "void" to Color(0xFF3a3944),
 )

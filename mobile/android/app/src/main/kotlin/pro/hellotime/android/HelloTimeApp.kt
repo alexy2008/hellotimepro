@@ -10,6 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import pro.hellotime.android.data.ApiClient
+import pro.hellotime.android.data.DraftStore
 import pro.hellotime.android.data.SessionStore
 import pro.hellotime.android.data.ThemeStore
 
@@ -18,14 +19,17 @@ private val Context.dataStore by preferencesDataStore(name = "hellotime")
 object AppGraph {
     lateinit var api: ApiClient
     lateinit var session: SessionStore
+    lateinit var drafts: DraftStore
     lateinit var theme: ThemeStore
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
 
     fun init(ctx: Context) {
         val ds = ctx.dataStore
-        session = SessionStore(ds, scope)
+        drafts = DraftStore(ds)
+        session = SessionStore(ds, scope, drafts)
         api = ApiClient(
             baseUrl = BuildConfig.API_BASE,
+            sessionVersion = { session.revision.value },
             getAccessToken = { session.accessToken },
             getRefreshToken = { session.refreshTokenValue() },
             onTokensRefreshed = { a, r -> session.patchTokens(a, r) },

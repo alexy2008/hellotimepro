@@ -17,7 +17,8 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             val dark by AppGraph.theme.dark.collectAsStateWithLifecycle()
-            HelloTimeTheme(dark = dark) {
+            val skin by AppGraph.theme.skin.collectAsStateWithLifecycle()
+            HelloTimeTheme(skin, dark) {
                 RootView()
             }
         }

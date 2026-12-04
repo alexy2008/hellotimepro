@@ -1,325 +1,358 @@
-// 创建胶囊：标题 + AI 生成 + 推荐灵感 + 内容 + 开启时刻（日期/时间对话框 + 快捷预设）
-// + 广场开关 + 成功页（码 + 复制 + 详情）。= React CreatePage / mobile/ios CreateView。
 package pro.hellotime.android.ui
 
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TimePicker
-import androidx.compose.material3.rememberDatePickerState
-import androidx.compose.material3.rememberTimePickerState
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavHostController
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import pro.hellotime.android.AppGraph
-import pro.hellotime.android.data.ApiException
-import pro.hellotime.android.data.CapsuleDetail
-import pro.hellotime.android.data.CapsuleRecommendation
-import pro.hellotime.android.data.CapsuleSuggestionRequest
-import pro.hellotime.android.data.CreateCapsuleRequest
-import pro.hellotime.android.theme.AppSize
+import pro.hellotime.android.data.*
 import pro.hellotime.android.theme.HT
-import pro.hellotime.android.util.DateUtil
-import java.time.Instant
-import java.time.LocalDate
-import java.time.LocalDateTime
-import java.time.LocalTime
-import java.time.ZoneId
-import java.time.ZoneOffset
+import pro.hellotime.android.util.*
+import java.time.*
 
-@Composable
-fun CreateScreen(nav: NavHostController) {
-    val c = HT.colors
-    val scope = rememberCoroutineScope()
+class CreateModel : ViewModel() {
+    var ready by mutableStateOf(false)
+        private set
+    var draft by mutableStateOf(CreateDraft())
+        private set
+    var receipt by mutableStateOf<CapsuleDetail?>(null)
+        private set
+    var receiptReady by mutableStateOf(false)
+    var busy by mutableStateOf(false)
+        private set
+    var writing by mutableStateOf(false)
+        private set
+    var error by mutableStateOf<String?>(null)
+        private set
+    var aiInfo by mutableStateOf<String?>(null)
+        private set
+    var recos by mutableStateOf<List<CapsuleRecommendation>>(emptyList())
+        private set
+    var recoBusy by mutableStateOf(false)
+        private set
+    var recoFailed by mutableStateOf(false)
+        private set
 
-    var title by remember { mutableStateOf("") }
-    var content by remember { mutableStateOf("") }
-    var openAt by remember { mutableStateOf(LocalDateTime.now().plusDays(1).withSecond(0).withNano(0)) }
-    var inPlaza by remember { mutableStateOf(true) }
-    var busy by remember { mutableStateOf(false) }
-    var aiBusy by remember { mutableStateOf(false) }
-    var aiInfo by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-    var created by remember { mutableStateOf<CapsuleDetail?>(null) }
+    private var owner = ""
+    private var version = -1L
+    private var ai: Job? = null
+    private var aiRevision = 0
+    private val sameSession get() = AppGraph.session.revision.value == version
 
-    var recos by remember { mutableStateOf<List<CapsuleRecommendation>>(emptyList()) }
-    var recoBusy by remember { mutableStateOf(false) }
-
-    fun loadRecommendations() {
-        recoBusy = true
-        scope.launch {
-            runCatching { AppGraph.api.capsuleRecommendations(count = 4, locale = "zh-CN") }
-                .onSuccess { recos = it.items }
-            recoBusy = false
+    fun load(id: String) {
+        if (owner == id) return
+        owner = id
+        version = AppGraph.session.revision.value
+        viewModelScope.launch {
+            val saved = AppGraph.drafts.load(id)
+            if (sameSession) {
+                draft = saved
+                ready = true
+                recommendations()
+            }
         }
     }
-    LaunchedEffect(Unit) { loadRecommendations() }
 
-    fun aiGenerate() {
-        aiBusy = true; aiInfo = null; error = null
-        scope.launch {
+    fun edit(transform: (CreateDraft) -> CreateDraft) {
+        stopAI()
+        aiInfo = null
+        error = null
+        change(transform(draft))
+    }
+
+    fun setVisibility(value: Boolean) = change(draft.copy(inPlaza = value))
+
+    private fun change(value: CreateDraft) {
+        draft = value
+        // 写入由应用作用域排队，离开页面仍能保存。
+        AppGraph.scope.launch {
+            if (sameSession) AppGraph.drafts.save(owner, value)
+        }
+    }
+
+    fun stopAI() {
+        aiRevision++
+        ai?.cancel()
+        ai = null
+        writing = false
+    }
+
+    fun writeAI(recommendation: String? = null, animate: Boolean = true) {
+        if (writing || busy) return
+        recommendation?.let { change(draft.copy(title = it.limitedTo(60))) }
+        writing = true
+        error = null
+        aiInfo = null
+        val title = draft.title.trim()
+        val request = ++aiRevision
+        ai = viewModelScope.launch {
             try {
-                val s = AppGraph.api.suggestCapsule(
-                    CapsuleSuggestionRequest(title = title.trim().ifEmpty { null }, locale = "zh-CN"),
-                )
-                s.title?.let { title = it }
-                content = s.content
-                openAt = LocalDateTime.ofInstant(DateUtil.parse(s.openAt), ZoneId.systemDefault())
-                aiInfo = "已为你生成内容并建议解封时间（${s.openInDays} 天后，${s.generatedBy}）"
-            } catch (e: Exception) {
-                error = (e as? ApiException)?.message ?: "AI 生成失败，请稍后再试"
-            } finally {
-                aiBusy = false
+                val result = AppGraph.api.suggestCapsule(CapsuleSuggestionRequest(title.ifEmpty { null }, "zh-CN"))
+                if (!sameSession || request != aiRevision) return@launch
+                val now = Instant.now()
+                val time = DateUtil.parse(result.openAt).coerceIn(now.plusSeconds(75), latestOpening(now).minusSeconds(60))
+                val generatedTitle = if (title.isEmpty()) result.title?.limitedTo(60) else null
+                val content = result.content.limitedTo(5000)
+                change(draft.copy(title = generatedTitle ?: draft.title, openAt = time.toString()))
+                if (animate) {
+                    val size = content.codePointLength()
+                    val step = maxOf(5, (size + 79) / 80)
+                    for (length in step until size step step) {
+                        change(draft.copy(content = content.limitedTo(length)))
+                        delay(16)
+                    }
+                }
+                change(draft.copy(content = content))
+                val source = if (result.generatedBy == "local-template") "本地模板" else result.generatedBy
+                aiInfo = "已为你代笔 · 建议 ${result.openInDays} 天后开启 · $source"
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = (e as? ApiException)?.message ?: "AI 代笔失败，请稍后再试。" }
+            finally {
+                if (request == aiRevision) {
+                    writing = false
+                    ai = null
+                }
             }
+        }
+    }
+
+    fun recommendations() {
+        if (recoBusy) return
+        recoBusy = true
+        recoFailed = false
+        viewModelScope.launch {
+            try { recos = AppGraph.api.capsuleRecommendations(count = 4, locale = "zh-CN").items }
+            catch (e: CancellationException) { throw e }
+            catch (_: Exception) { recoFailed = true }
+            finally { recoBusy = false }
         }
     }
 
     fun submit() {
-        busy = true; error = null
-        scope.launch {
+        if (busy || !sameSession) return
+        stopAI()
+        val submitted = draft
+        val title = submitted.title.trim()
+        val content = submitted.content.trim()
+        error = when {
+            title.isEmpty() -> "请填写标题。"
+            content.isEmpty() -> "请填写正文。"
+            !validOpening(DateUtil.parse(submitted.openAt)) -> "开启时间须晚于现在 1 分钟，且不超过 10 个日历年。"
+            else -> null
+        }
+        if (error != null) return
+        busy = true
+        viewModelScope.launch {
             try {
-                created = AppGraph.api.createCapsule(
-                    CreateCapsuleRequest(
-                        title = title.trim(), content = content.trim(),
-                        openAt = DateUtil.isoFrom(openAt), inPlaza = inPlaza,
-                    ),
-                )
-            } catch (e: Exception) {
-                error = (e as? ApiException)?.message ?: "创建失败"
-            } finally {
-                busy = false
+                val cap = AppGraph.api.createCapsule(CreateCapsuleRequest(title, content, submitted.openAt, submitted.inPlaza))
+                if (!sameSession) return@launch
+                if (draft == submitted) change(CreateDraft())
+                receiptReady = false
+                receipt = cap
+                AppGraph.session.changed()
+            } catch (e: CancellationException) { throw e }
+            catch (e: Exception) { error = (e as? ApiException)?.message ?: "封存失败，请重试。" }
+            finally { busy = false }
+        }
+    }
+
+    fun resetReceipt() {
+        receipt = null
+        error = null
+        aiInfo = null
+    }
+}
+
+@Composable
+fun CreateScreen(nav: NavHostController, owner: String, model: CreateModel = viewModel(key = "create-$owner-${AppGraph.session.revision.value}")) {
+    val c = HT.colors
+    val draft = model.draft
+    val focus = LocalFocusManager.current
+    val scroll = rememberScrollState()
+    val reduce = ReduceMotion()
+    LaunchedEffect(owner) { model.load(owner) }
+    LaunchedEffect(model.receipt?.id) { if (model.receipt != null) scroll.scrollTo(0) }
+    DisposableEffect(model) { onDispose { model.stopAI() } }
+
+    Column(Modifier.fillMaxSize().verticalScroll(scroll).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        val cap = model.receipt
+        if (cap != null) {
+            Receipt(nav, cap, model.receiptReady, { model.receiptReady = true }, model::resetReceipt)
+            return@Column
+        }
+        if (!model.ready) return@Column
+        SectionCard(padding = PaddingValues(14.dp)) {
+            if (draft.title.isBlank() && (model.recos.isNotEmpty() || model.recoBusy || model.recoFailed)) {
+                Recommendations(model)
             }
+            FieldLabel("标题", "${draft.title.codePointLength()}/60")
+            OutlinedTextField(draft.title, { input -> model.edit { it.copy(title = input.limitedTo(60)) } },
+                Modifier.fillMaxWidth().testTag("create-title"), singleLine = true,
+                placeholder = { Text("给这枚胶囊起个名字") }, shape = HT.field, colors = htFieldColors())
+            FieldLabel("正文")
+            OutlinedTextField(draft.content, { input -> model.edit { it.copy(content = input.limitedTo(5000)) } },
+                Modifier.fillMaxWidth().height(148.dp).testTag("create-content"),
+                placeholder = { Text("写下此刻想寄给未来的话") }, shape = HT.field, colors = htFieldColors())
+            Text("${draft.content.codePointLength()} / 5000", color = c.textMuted, fontSize = 12.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                HtButton(if (model.writing) "正在代笔…" else "AI 代笔",
+                    Modifier.testTag("ai-generate"), variant = BtnVariant.Ghost, enabled = !model.writing && !model.busy) { model.writeAI(animate = !reduce) }
+                if (model.writing) HtButton("停止代笔", variant = BtnVariant.Ghost, onClick = model::stopAI)
+            }
+            model.aiInfo?.let { HtAlert(AlertVariant.Success, it) }
         }
-    }
-
-    created?.let { cap ->
-        SuccessView(nav, cap) {
-            created = null; title = ""; content = ""
-            openAt = LocalDateTime.now().plusDays(1).withSecond(0).withNano(0)
-        }
-        return
-    }
-
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(horizontal = AppSize.s4.dp, vertical = AppSize.s4.dp),
-        verticalArrangement = Arrangement.spacedBy(AppSize.s4.dp),
-    ) {
-        Text("写给未来的信", color = c.textPrimary, fontSize = AppSize.fs2xl.sp, fontWeight = FontWeight.Bold)
-
-        FieldLabel("胶囊标题", hint = "${title.length}/60")
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSize.s2.dp)) {
-            OutlinedTextField(
-                value = title, onValueChange = { if (it.length <= 60) title = it },
-                modifier = Modifier.weight(1f), singleLine = true,
-                placeholder = { Text("如「写给三年后的自己」", fontSize = AppSize.fsSm.sp) },
-                colors = htFieldColors(),
-            )
-            HtButton(if (aiBusy) "…" else "✨ AI", variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !aiBusy) { aiGenerate() }
-        }
-        aiInfo?.let { Text(it, color = c.textMuted, fontSize = AppSize.fsXs.sp) }
-
-        // AI 推荐灵感
-        if (recos.isNotEmpty() || recoBusy) {
-            SectionCard(padding = androidx.compose.foundation.layout.PaddingValues(AppSize.s3.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("✨ 没有头绪？试试这些灵感", color = c.textMuted, fontSize = AppSize.fsXs.sp)
-                    Spacer(Modifier.weight(1f))
-                    HtButton(if (recoBusy) "…" else "换一批", variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !recoBusy) {
-                        loadRecommendations()
+        SectionCard(padding = PaddingValues(14.dp)) {
+            Text("何时开启？", color = c.textPrimary, fontFamily = HT.heading, fontWeight = FontWeight.SemiBold, fontSize = 20.sp)
+            OpeningTimePicker(DateUtil.parse(draft.openAt)) { value -> model.edit { it.copy(openAt = value.toString()) } }
+            Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                val presets = listOf("1m" to "约 2 分钟", "tm" to "明天 9:00", "1w" to "一周后", "1mo" to "一月后",
+                    "1y" to "一年后", "5y" to "五年后", "10y" to "十年后")
+                presets.forEach { (key, label) ->
+                    HtButton(label, Modifier.testTag("openat-preset-$key"), variant = BtnVariant.Ghost, size = BtnSize.Sm) {
+                        model.edit { it.copy(openAt = preset(key).toString()) }
                     }
                 }
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(AppSize.s2.dp),
-                ) {
-                    recos.forEach { r ->
-                        HtButton(r.title, variant = BtnVariant.Ghost, size = BtnSize.Sm) {
-                            title = r.title
-                            openAt = LocalDateTime.now().plusDays(r.openInDays.toLong()).withSecond(0).withNano(0)
-                            aiInfo = r.hint
+            }
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text("公开到广场", Modifier.weight(1f), color = c.textPrimary)
+                Switch(draft.inPlaza, model::setVisibility, Modifier.testTag("create-inplaza"))
+            }
+        }
+        model.error?.let { HtAlert(AlertVariant.Danger, it) }
+        Text("封存后，内容和开启时间都不能再修改。可以在「我创建的」里删除。",
+            color = c.textSecondary, fontSize = 13.sp)
+        HtButton(if (model.busy) "封存中…" else "封存胶囊", Modifier.fillMaxWidth().testTag("create-submit"), enabled = !model.busy) {
+            focus.clearFocus()
+            model.submit()
+        }
+    }
+}
+
+private fun preset(key: String): Instant {
+    val now = Instant.now()
+    val local = now.atZone(ZoneId.systemDefault())
+    val day = when (key) {
+        "1m" -> return now.plusSeconds(125)
+        "tm" -> local.toLocalDate().plusDays(1)
+        "1w" -> local.toLocalDate().plusWeeks(1)
+        "1mo" -> local.toLocalDate().plusMonths(1)
+        "1y" -> local.toLocalDate().plusYears(1)
+        "5y" -> local.toLocalDate().plusYears(5)
+        else -> return latestOpening(now).minusSeconds(60)
+    }
+    return day.atTime(9, 0).atZone(local.zone).toInstant()
+}
+
+@Composable
+private fun Recommendations(model: CreateModel) {
+    val paper = HT.paper
+    val reduce = ReduceMotion()
+    val c = HT.colors
+    val shape = if (paper) HT.field else HT.shape
+    Column(Modifier.fillMaxWidth().testTag("ai-reco"), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (paper) "没想好写什么？" else "✧ 从一个灵感开始", Modifier.weight(1f),
+                color = if (paper) c.textSecondary else c.signalPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+            HtButton(if (model.recoBusy) "换一批中…" else "换一批", Modifier.testTag("reco-refresh"),
+                variant = BtnVariant.Ghost, size = BtnSize.Sm, enabled = !model.recoBusy && !model.writing && !model.busy, onClick = model::recommendations)
+        }
+        if (model.recoFailed) Text("推荐加载失败，可以点击「换一批」重试。", color = c.textMuted, fontSize = 12.sp)
+        val accents = listOf(c.warningFg, c.signalPrimary, c.textLink, c.successFg)
+        model.recos.withIndex().chunked(2).forEach { pair ->
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                pair.forEach { (i, reco) ->
+                    Row(Modifier.weight(1f).heightIn(min = if (paper) 74.dp else 94.dp)
+                        .clip(shape).background(if (paper) c.surface0 else c.surface3).border(1.dp, c.borderSubtle, shape)
+                        .clickable(enabled = !model.writing && !model.busy) { model.writeAI(reco.title, animate = !reduce) }
+                        .testTag("reco-chip")) {
+                        if (paper) Box(Modifier.width(4.dp).height(80.dp).background(accents[i % accents.size]))
+                        Column(Modifier.padding(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text(reco.title, color = c.textPrimary, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            Text(reco.hint, color = c.textSecondary, fontSize = 11.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                            if (!paper) Text("◷ ${reco.openInDays} 天后开启", color = c.signalPrimary, fontSize = 11.sp)
                         }
                     }
                 }
+                if (pair.size == 1) Spacer(Modifier.weight(1f))
             }
         }
-
-        FieldLabel("内容", hint = "${content.length}/5000 · 上锁后不可修改")
-        OutlinedTextField(
-            value = content, onValueChange = { if (it.length <= 5000) content = it },
-            modifier = Modifier.fillMaxWidth().height(160.dp),
-            placeholder = { Text("写下你想传递到未来的话。到点之前，任何人（包括你自己）都无法开启。", fontSize = AppSize.fsSm.sp) },
-            colors = htFieldColors(),
-        )
-
-        FieldLabel("开启时刻")
-        DateTimeField(value = openAt, onChange = { openAt = it })
-
-        // 快捷预设
-        Row(
-            modifier = Modifier.horizontalScroll(rememberScrollState()),
-            horizontalArrangement = Arrangement.spacedBy(AppSize.s2.dp),
-        ) {
-            listOf(
-                "1分钟后" to { LocalDateTime.now().plusMinutes(2).withSecond(0).withNano(0) },
-                "1小时后" to { LocalDateTime.now().plusHours(1).withSecond(0).withNano(0) },
-                "明天9:00" to { LocalDate.now().plusDays(1).atTime(9, 0) },
-                "1年后" to { LocalDateTime.now().plusYears(1).withSecond(0).withNano(0) },
-                "2030元旦" to { LocalDate.of(2030, 1, 1).atStartOfDay() },
-            ).forEach { (label, calc) ->
-                HtButton(label, variant = BtnVariant.Ghost, size = BtnSize.Sm) { openAt = calc() }
-            }
-        }
-
-        // 广场开关
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Column(Modifier.weight(1f)) {
-                Text("投放到胶囊广场", color = c.textPrimary, fontSize = AppSize.fsBase.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    "开启后标题和倒计时对所有人可见；关闭则仅持码人可访问。",
-                    color = c.textMuted, fontSize = AppSize.fsXs.sp,
-                )
-            }
-            Switch(
-                checked = inPlaza, onCheckedChange = { inPlaza = it },
-                colors = SwitchDefaults.colors(
-                    checkedTrackColor = c.signalPrimary,
-                    checkedThumbColor = c.signalOn,
-                ),
-            )
-        }
-
-        error?.let { HtAlert(AlertVariant.Danger, it) }
-
-        HtButton(
-            if (busy) "封存中…" else "🔒 上锁封存",
-            modifier = Modifier.fillMaxWidth(),
-            enabled = !busy && title.isNotBlank() && content.isNotBlank(),
-        ) { submit() }
-        VSpace(AppSize.s8)
     }
 }
 
-/** 日期 + 时间选择（M3 DatePickerDialog + TimePicker 对话框），单行展示值与距开启。 */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DateTimeField(value: LocalDateTime, onChange: (LocalDateTime) -> Unit) {
+private fun Receipt(nav: NavHostController, cap: CapsuleDetail, ready: Boolean, onFinish: () -> Unit, onAgain: () -> Unit) {
     val c = HT.colors
-    var showDate by remember { mutableStateOf(false) }
-    var showTime by remember { mutableStateOf(false) }
-
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(AppSize.s2.dp)) {
-        Text(
-            "${value.toLocalDate()} ${"%02d:%02d".format(value.hour, value.minute)}",
-            color = c.textPrimary, fontSize = AppSize.fsBase.sp,
-            fontWeight = FontWeight.Medium, fontFamily = FontFamily.Monospace,
-        )
-        Text(
-            DateUtil.distance(DateUtil.isoFrom(value)),
-            color = c.textMuted, fontSize = AppSize.fsXs.sp, modifier = Modifier.weight(1f),
-        )
-        HtButton("日期", variant = BtnVariant.Ghost, size = BtnSize.Sm) { showDate = true }
-        HtButton("时间", variant = BtnVariant.Ghost, size = BtnSize.Sm) { showTime = true }
-    }
-
-    if (showDate) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = value.toLocalDate().atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli(),
-        )
-        DatePickerDialog(
-            onDismissRequest = { showDate = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let {
-                        val d = Instant.ofEpochMilli(it).atZone(ZoneOffset.UTC).toLocalDate()
-                        onChange(LocalDateTime.of(d, LocalTime.of(value.hour, value.minute)))
+    val paper = HT.paper
+    val reduce = ReduceMotion()
+    SectionCard {
+        if (!ready) {
+            CapsuleCeremony(cap.code, opening = false, onFinish = onFinish)
+            Text("正在封存…", color = c.textMuted, fontSize = 13.sp)
+        } else {
+            Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                CapsuleArtwork(cap.code, Modifier.width(238.dp))
+            }
+            Text("封存完成", Modifier.testTag("sealed-receipt"), fontFamily = HT.heading,
+                color = c.textPrimary, fontSize = 26.sp, fontWeight = FontWeight.SemiBold)
+            Text(if (paper) "《${cap.title}》" else cap.title, color = c.textPrimary, fontWeight = FontWeight.SemiBold)
+            var visible by remember(cap.code) { mutableStateOf(reduce) }
+            LaunchedEffect(cap.code, reduce) {
+                if (!reduce) delay(45)
+                visible = true
+            }
+            Row(Modifier.fillMaxWidth().testTag("seal-code").clearAndSetSemantics { contentDescription = cap.code },
+                horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                cap.code.forEachIndexed { index, digit ->
+                    if (index == 4) Spacer(Modifier.width(4.dp))
+                    val progress by animateFloatAsState(if (visible) 1f else 0f, tween(260, 45 * index), label = "回执码")
+                    val shape = HT.field
+                    Box(Modifier.weight(1f).height(44.dp).graphicsLayer {
+                        alpha = progress
+                        if (paper) translationY = (1 - progress) * 8.dp.toPx()
+                        else {
+                            rotationX = (1 - progress) * -85f
+                            cameraDistance = 24 * density
+                        }
+                    }.background(c.surface3, shape).border(1.dp, c.borderSubtle, shape), contentAlignment = Alignment.Center) {
+                        Text(digit.toString(), fontFamily = FontFamily.Monospace, color = c.signalPrimary, fontWeight = FontWeight.Bold, fontSize = 19.sp)
                     }
-                    showDate = false
-                }) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { showDate = false }) { Text("取消") } },
-        ) { DatePicker(state = state) }
-    }
-
-    if (showTime) {
-        val state = rememberTimePickerState(initialHour = value.hour, initialMinute = value.minute, is24Hour = true)
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { showTime = false },
-            containerColor = c.surface1,
-            confirmButton = {
-                TextButton(onClick = {
-                    onChange(LocalDateTime.of(value.toLocalDate(), LocalTime.of(state.hour, state.minute)))
-                    showTime = false
-                }) { Text("确定") }
-            },
-            dismissButton = { TextButton(onClick = { showTime = false }) { Text("取消") } },
-            text = { TimePicker(state = state) },
-        )
-    }
-}
-
-/** 创建成功：徽章 + 码（复制）+ 查看详情 / 再写一封。 */
-@Composable
-private fun SuccessView(nav: NavHostController, cap: CapsuleDetail, onReset: () -> Unit) {
-    val c = HT.colors
-    val clipboard = LocalClipboardManager.current
-    Column(
-        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(AppSize.s5.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(AppSize.s4.dp),
-    ) {
-        VSpace(AppSize.s8)
-        Text("🎉", fontSize = 52.sp)
-        Text("胶囊已封存！", color = c.textPrimary, fontSize = AppSize.fs2xl.sp, fontWeight = FontWeight.Bold)
-        Text(
-            "将于 ${DateUtil.display(cap.openAt)} 解封。把胶囊码分享给未来的开启人：",
-            color = c.textSecondary, fontSize = AppSize.fsSm.sp,
-        )
-        SectionCard {
-            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.Center, modifier = Modifier.fillMaxWidth()) {
-                Text(
-                    cap.code, color = c.signalPrimary, fontSize = AppSize.fs2xl.sp,
-                    fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace,
-                )
-                Spacer(Modifier.width(AppSize.s3.dp))
-                HtButton("复制", variant = BtnVariant.Ghost, size = BtnSize.Sm) {
-                    clipboard.setText(AnnotatedString(cap.code))
                 }
             }
+            Text("开启于 ${DateUtil.display(cap.openAt)}", color = c.textSecondary)
+            CapsuleCopyActions(cap.code)
+            HtButton("查看这枚胶囊", Modifier.fillMaxWidth().testTag("receipt-view")) { nav.navigate("capsule/${cap.code}") }
+            HtButton("再写一枚", Modifier.fillMaxWidth().testTag("receipt-again"), variant = BtnVariant.Ghost, onClick = onAgain)
         }
-        HtButton("查看详情", modifier = Modifier.fillMaxWidth()) { nav.navigate("capsule/${cap.code}") }
-        HtButton("再写一封", modifier = Modifier.fillMaxWidth(), variant = BtnVariant.Ghost, onClick = onReset)
     }
 }

@@ -1,47 +1,39 @@
-# HelloTime Pro · Android 原生（Jetpack Compose）
+# HelloTime Pro · Android 原生 2.0
 
-M5 移动客户端之一，**纯原生、零 webview**：用 **Jetpack Compose + Material 3** 重建整套界面，跑在 Android 模拟器/真机。
-与 react-native / ios / flutter 实现同一份产品与 `/api/v1` 契约——底部 **Tab Bar**（广场/开启/创建/我的）+ 登录 sheet 的移动 IA。
-**OkHttp** 直连宿主反代（模拟器经 `10.0.2.2:9080`），设计令牌经 `scripts/gen-tokens-android` 从 spec 同源生成。
+Kotlin 与 Jetpack Compose 实现。页面和双主题交互以当前 [iOS 原生端](../ios/README.md) 为基准，业务按 [OpenAPI](../../spec/api/openapi.yaml) 与 [移动端功能清单](../react-native/README.md) 对齐。
 
-## 运行
+## 启动
+
+启动命令在仓库根目录运行。
 
 ```bash
-./scripts/hello start android      # 起模拟器 + installDebug + 启动（port:None → status 显示 native）
-./scripts/hello stop android       # 停 app（模拟器保留，独立会话不陪葬）
-# 或直接：
-cd mobile/android && ./run         # ANDROID_AVD="Pixel_9" ./run 指定 AVD（默认 HelloTimePro）
-./build                            # 令牌 codegen + gradle assembleDebug（编译校验）
+./scripts/hello start android
 ```
 
-后端默认 `http://10.0.2.2:9080`——**模拟器里 `127.0.0.1` 是模拟器自身**，`10.0.2.2` 是宿主 loopback 的固定别名；
-真机联调用 `BACKEND_PROXY=http://<局域网IP>:9080 ./build` 重打包（并把该 IP 加进 network_security_config）。
+启动脚本编译并安装 `pro.hellotime.android`，然后在 `HelloTimePro` AVD 打开原生应用。有多个设备时可用 `ANDROID_AVD="Pixel_9"` 指定模拟器，或用 `ANDROID_SERIAL` 指定设备。最低支持 Android 8.0，构建使用 Android SDK 36、JDK 21 和 Node.js。
 
-## 技术栈（Android 的惯用答案）
+模拟器默认经 `10.0.2.2:9080` 访问后端。构建时可用 `BACKEND_PROXY` 指定独立联调后端，用 `WEB_BASE_URL` 指定分享链接的 Web 根地址。真机联调使用设备可达的 HTTPS 地址。启动、构建和测试命令见 [技术指南](TECHNICAL_GUIDE.md)。
 
-| 层 | 选型 | 对照其他端 |
-|---|---|---|
-| UI | Jetpack Compose + Material 3 | SwiftUI / Flutter widgets |
-| 状态 | Compose state + StateFlow（会话级） | @Observable / Riverpod / zustand |
-| 导航 | navigation-compose + NavigationBar | NavigationStack / go_router |
-| HTTP | OkHttp + kotlinx.serialization（手写 ApiClient，1:1 对齐 react-ts client） | URLSession / Dart http |
-| SVG | Coil 3 + SvgDecoder | SVGView / flutter_svg |
-| 持久化 | DataStore（refreshToken + user + 主题） | UserDefaults / SharedPreferences |
+## 与 iOS 对齐的操作
 
-工程为手写 gradle 工程（Version Catalog `gradle/libs.versions.toml`），不依赖 Android Studio 向导；
-`./run`/`./build` 纯命令行（AGP 8.13 + Kotlin 2.4 + Compose BOM 2026.05）。
+| 页面 | 操作和预期结果 |
+|---|---|
+| 外观 | 时笺、琥珀分别支持浅色与深色。切换保留当前页面、搜索、半截码和草稿。两套皮肤均使用悬浮底栏，时笺为方角外框，琥珀为圆角外框。首次安装默认时笺浅色，升级时保留已保存的明暗值。 |
+| 广场 | 就地输码、广场概览、精选胶囊、最新／热门、状态、搜索及分页。时笺用火漆信封、启封章和刻度尺，琥珀用按码配色的舱体、发光进度、渐变筛选滑块和圆角搜索框。 |
+| 开启与详情 | 四四分组输入或粘贴八位码，填满自动查询。时笺数字平移淡入，琥珀数字翻转。到期向服务端复核，确认开启后播放拆封或开舱，再显示正文。查询失败可重试，查无此码时停止轮询。 |
+| 创建 | 匿名先确认登录，登录或注册后回到创建。时笺使用标尺与日历；琥珀使用十年星轨、日历与可拖动表盘。两套皮肤共用开启时刻，时间上限按 UTC 加十个日历年。 |
+| AI 与回执 | 时笺用色带方角卡，琥珀用圆角灵感卡，显示建议开启时间。手改标题、正文或时间会停止代笔。封存展示入信压印或合舱，完成后可复制胶囊码、复制链接、查看详情或再写一枚。 |
+| 我的与账号 | 六项个人统计、创建与收藏列表、补页、删除确认、私有胶囊标记和收藏。支持 v2 头像、资料、密码修改及登录回跳；时笺为票齿方形头像，琥珀为圆形渐变徽记。 |
+| 关于 | 分别展示 Android 技术栈、所连接后端的框架、API 版本、数据库与连接结果。 |
 
-## 已知点 / Android 特有坑
+开启 Android「移除动画」后，回执、倒计时和启封直接显示结果。
 
-- **明文 HTTP 默认被拦**（Android 9+，Android 版「沙箱拦网」）→ `res/xml/network_security_config.xml` 只对 `10.0.2.2`/localhost 放行 cleartext。
-- **`10.0.2.2` 才是宿主**：连 `127.0.0.1` 后端永远零日志。
-- **gradle 根 build/ 目录让位**：`build.gradle.kts` 把根工程 buildDirectory 挪到 `.gradle/root-build`，故本目录可用仓库惯例名 `./build` 脚本（不像 flutter 被迫 `build.sh`；app 产物仍在 `app/build/`）。
-- **hello stop 不杀模拟器**：`run` 经 `python3 start_new_session` 把 emulator 挂独立会话，`killpg` 只停 app；`run` 以 app 进程存活为界（app 退出 → run 退出，语义同 ios/swiftui）。
-- Compose BOM 2026.05 传递依赖 kotlin-stdlib 2.4 元数据 → Kotlin 编译器须 ≥2.4。
+## 2.0 验证记录 · 2026-12-03
 
-## 验证（无 computer-use，编译 + 模拟器 + 后端日志）
+| 环境 | 实测结果 |
+|---|---|
+| 本地构建 | `./build` 成功生成 APK。`./test` 通过 8/8，覆盖 UTC 日历年上下限、整码清洗、Unicode、统计和草稿序列化。Android 生成令牌与规范令牌一致性检查通过。 |
+| HelloTimePro AVD · Android 16 · PostgreSQL | 独立测试库验证关于页显示实际数据库，现有账号登录后回到「我的」。创建列表加载第二页，取消删除保留胶囊，确认后列表与个人统计由 21 更新为 20。 |
+| HelloTimePro AVD · Android 16 · SQLite | 四种外观；匿名创建确认可取消；切换外观后完成 v2 头像注册并回到创建；两套选时器、AI 推荐、封存与复制回执。两套皮肤分别验证半截码切换、私有胶囊收藏、实际到期及启封正文，作者删除后旧码返回 404。另实测读取并收藏 RN 创建的未公开胶囊、整码粘贴、手动编辑停止 AI 写入、冷启动恢复草稿，以及搜索无结果和换皮肤保留查询词。AI 使用本地模拟模型。 |
 
-- `./build`：令牌 codegen + `assembleDebug` 通过。
-- `hello start android`：起模拟器 → 装 → 启动；fastapi 日志出现该 app 的
-  `GET /api/v1/plaza/capsules?...&pageSize=15 200`、`GET /static/avatars/*.svg 200`（日志偏移法确认为本次冷启动新增）；`hello stop` 干净停、模拟器保留。
-- 核心旅程 E2E（Espresso / Compose-test）：后续。
+真机、真实模型和双库全量场景矩阵仍待复验。

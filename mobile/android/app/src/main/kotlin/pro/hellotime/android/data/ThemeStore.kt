@@ -1,4 +1,3 @@
-// 主题 store：暗/浅切换 + DataStore 持久化（默认暗色，= 各端）。
 package pro.hellotime.android.data
 
 import androidx.datastore.core.DataStore
@@ -11,15 +10,23 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private val KEY_THEME = stringPreferencesKey("theme.mode")
+private val KEY_SKIN = stringPreferencesKey("theme.skin")
 
-class ThemeStore(
-    private val prefs: DataStore<Preferences>,
-    private val scope: CoroutineScope,
-) {
-    val dark = MutableStateFlow(true)
+enum class Skin(val label: String) { Paper("时笺"), Amber("琥珀") }
+
+class ThemeStore(private val prefs: DataStore<Preferences>, private val scope: CoroutineScope) {
+    val dark = MutableStateFlow(false)
+    val skin = MutableStateFlow(Skin.Paper)
 
     suspend fun hydrate() {
-        prefs.data.first()[KEY_THEME]?.let { dark.value = it == "dark" }
+        val saved = prefs.data.first()
+        dark.value = saved[KEY_THEME] == "dark"
+        skin.value = if (saved[KEY_SKIN] == "amber") Skin.Amber else Skin.Paper
+    }
+
+    fun select(value: Skin) {
+        skin.value = value
+        scope.launch { prefs.edit { it[KEY_SKIN] = skin.value.name.lowercase() } }
     }
 
     fun toggle() {

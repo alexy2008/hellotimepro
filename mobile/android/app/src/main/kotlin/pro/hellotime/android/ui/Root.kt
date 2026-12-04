@@ -1,68 +1,39 @@
-// 根外壳：底部 NavigationBar（广场/开启/创建/我的）+ NavHost + splash + 登录 sheet + 错误横幅。
-// 移动 IA 对齐 ui-prototype/mobile.html 与 mobile/ios RootView；受保护 Tab 未登录拦截弹登录。
 package pro.hellotime.android.ui
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.AddCircleOutline
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.GridView
-import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.*
 import androidx.compose.material.icons.outlined.Person
-import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
-import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTagsAsResourceId
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavHostController
-import androidx.navigation.compose.NavHost
-import androidx.navigation.compose.composable
-import androidx.navigation.compose.currentBackStackEntryAsState
-import androidx.navigation.compose.rememberNavController
-import kotlinx.coroutines.delay
+import androidx.navigation.compose.*
 import pro.hellotime.android.AppGraph
-import pro.hellotime.android.theme.AppSize
+import pro.hellotime.android.data.Skin
 import pro.hellotime.android.theme.HT
 
-private data class TabSpec(val route: String, val icon: ImageVector, val label: String, val protected: Boolean)
-
-private val TABS = listOf(
-    TabSpec("plaza", Icons.Filled.GridView, "广场", false),
-    TabSpec("open", Icons.Filled.LockOpen, "开启", false),
-    TabSpec("create", Icons.Filled.AddCircleOutline, "创建", true),
-    TabSpec("me", Icons.Outlined.Person, "我的", true),
+private data class TabSpec(val route: String, val icon: ImageVector, val label: String)
+private val tabs = listOf(
+    TabSpec("plaza", Icons.Filled.GridView, "广场"),
+    TabSpec("open", Icons.Filled.LockOpen, "开启"),
+    TabSpec("create", Icons.Filled.AddCircleOutline, "创建"),
+    TabSpec("me", Icons.Outlined.Person, "我的"),
 )
 
 @Composable
@@ -70,68 +41,85 @@ fun RootView() {
     val c = HT.colors
     val nav = rememberNavController()
     val session = AppGraph.session
+    val hydrated by session.hydrated.collectAsStateWithLifecycle()
+    val user by session.currentUser.collectAsStateWithLifecycle()
+    val version by session.revision.collectAsStateWithLifecycle()
     val showAuth by session.showAuthSheet.collectAsStateWithLifecycle()
+    val prompt by session.loginPrompt.collectAsStateWithLifecycle()
     val banner by session.banner.collectAsStateWithLifecycle()
-    var showSplash by remember { mutableStateOf(true) }
-    LaunchedEffect(Unit) { delay(900); showSplash = false }
-
     val backStack by nav.currentBackStackEntryAsState()
-    val currentRoute = backStack?.destination?.route ?: "plaza"
+    val route = backStack?.destination?.route ?: "plaza"
+    val tabRoute = selectedTab(route, nav.previousBackStackEntry?.destination?.route)
+    val protected = route == "create" || route.startsWith("me")
 
-    Box(Modifier.fillMaxSize().background(c.surface0)) {
-        Scaffold(
-            containerColor = c.surface0,
-            bottomBar = { BottomBar(nav, currentRoute) },
-        ) { pad ->
-            NavHost(nav, startDestination = "plaza", modifier = Modifier.padding(pad)) {
-                composable("plaza") { PlazaScreen(nav) }
-                composable("open") { OpenScreen(nav) }
-                composable("create") { CreateScreen(nav) }
-                composable("me") { MeScreen(nav) }
-                composable("me/created") { MeCreatedScreen(nav) }
-                composable("me/favorites") { MeFavoritesScreen(nav) }
-                composable("me/profile") { MeProfileScreen(nav) }
-                composable("about") { AboutScreen(nav) }
-                composable("capsule/{code}") { entry ->
-                    CapsuleDetailScreen(nav, entry.arguments?.getString("code") ?: "")
-                }
-            }
+    LaunchedEffect(hydrated, user?.id, route) {
+        if (hydrated && user == null && protected) {
+            nav.navigate("plaza") { popUpTo("plaza"); launchSingleTop = true }
         }
-
-        if (showAuth) AuthSheet(nav)
-
-        // 错误横幅（顶部悬浮，可关闭）
-        AnimatedVisibility(
-            visible = banner != null,
-            modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(AppSize.s4.dp),
-            enter = fadeIn(), exit = fadeOut(),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(AppSize.radiusFull.dp))
-                    .background(c.surfaceRaised)
-                    .padding(horizontal = AppSize.s4.dp, vertical = AppSize.s2.dp),
-            ) {
-                Icon(Icons.Filled.Warning, null, tint = c.warningFg, modifier = Modifier.width(18.dp))
-                Spacer(Modifier.width(AppSize.s2.dp))
-                Text(banner ?: "", color = c.textPrimary, fontSize = AppSize.fsSm.sp, modifier = Modifier.weight(1f, fill = false))
-                IconButton(onClick = { session.banner.value = null }) {
-                    Icon(Icons.Filled.Close, "关闭", tint = c.textMuted, modifier = Modifier.width(16.dp))
-                }
-            }
-        }
-
-        AnimatedVisibility(visible = showSplash, enter = fadeIn(), exit = fadeOut()) { SplashOverlay() }
     }
+    Scaffold(
+        modifier = Modifier.semantics { testTagsAsResourceId = true },
+        containerColor = c.surface0,
+        topBar = { if (hydrated) Header(nav, route) },
+        bottomBar = { if (hydrated) BottomBar(nav, tabRoute) },
+    ) { pad ->
+        Box(Modifier.fillMaxSize().padding(pad).consumeWindowInsets(pad).imePadding()) {
+            if (!hydrated) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center))
+            } else {
+                NavHost(nav, startDestination = "plaza") {
+                    composable("plaza") { PlazaScreen(nav) }
+                    composable("open") { OpenScreen(nav) }
+                    composable("create") { user?.let { key(version, it.id) { CreateScreen(nav, it.id) } } }
+                    composable("me") { user?.let { key(version) { MeScreen(nav) } } }
+                    composable("me/created") { user?.let { key(version) { MeCreatedScreen(nav) } } }
+                    composable("me/favorites") { user?.let { key(version) { MeFavoritesScreen(nav) } } }
+                    composable("me/profile") { user?.let { key(version) { MeProfileScreen(nav) } } }
+                    composable("about") { AboutScreen() }
+                    composable("capsule/{code}") { entry ->
+                        CapsuleDetailScreen(nav, entry.arguments?.getString("code").orEmpty(), entry)
+                    }
+                }
+                banner?.let {
+                    Row(
+                        Modifier.align(Alignment.TopCenter).padding(12.dp).clip(HT.shape)
+                            .background(c.surfaceRaised).border(1.dp, c.borderDefault, HT.shape)
+                            .testTag("toast").padding(start = 12.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(it, Modifier.weight(1f, fill = false), color = c.textPrimary)
+                        IconButton(onClick = { session.banner.value = null }) {
+                            Icon(Icons.Filled.Close, "关闭提示", tint = c.textMuted)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    prompt?.let {
+        ConfirmDialog(
+            title = "请先登录",
+            message = if (it == "create") "登录后就可以创建胶囊。" else if (it == "me") "登录后查看你的胶囊与收藏。" else "登录后才能收藏这枚胶囊。",
+            confirm = "去登录",
+            onCancel = { session.loginPrompt.value = null },
+            onConfirm = session::acceptLogin,
+        )
+    }
+    if (showAuth) AuthSheet(nav)
 }
 
-/** Tab 导航 + 受保护路由拦截（= iOS selectTab / go_router redirect）。 */
+private fun selectedTab(route: String, previous: String?): String =
+    (if (route == "capsule/{code}" || route == "about") previous ?: "plaza" else route).substringBefore('/')
+
 fun goTab(nav: NavHostController, route: String) {
-    val session = AppGraph.session
-    val protected = TABS.firstOrNull { it.route == route }?.protected == true
-    if (protected && !session.canAccessProtected) {
-        session.requireLogin(pending = route)
+    if ((route == "create" || route == "me") && !AppGraph.session.canAccessProtected) {
+        AppGraph.session.requireLogin(route)
+        return
+    }
+    val current = nav.currentDestination?.route ?: "plaza"
+    if (selectedTab(current, nav.previousBackStackEntry?.destination?.route) == route) {
+        if (current != route) nav.popBackStack(route, inclusive = false)
         return
     }
     nav.navigate(route) {
@@ -141,46 +129,85 @@ fun goTab(nav: NavHostController, route: String) {
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun BottomBar(nav: NavHostController, currentRoute: String) {
+private fun Header(nav: NavHostController, route: String) {
     val c = HT.colors
-    NavigationBar(containerColor = c.surface1) {
-        TABS.forEach { tab ->
-            val selected = currentRoute == tab.route ||
-                (tab.route == "me" && currentRoute.startsWith("me/"))
-            NavigationBarItem(
-                selected = selected,
-                onClick = { goTab(nav, tab.route) },
-                icon = { Icon(tab.icon, tab.label) },
-                label = { Text(tab.label, fontSize = AppSize.fsXs.sp) },
-                colors = NavigationBarItemDefaults.colors(
-                    selectedIconColor = c.signalPrimary,
-                    selectedTextColor = c.signalPrimary,
-                    unselectedIconColor = c.textMuted,
-                    unselectedTextColor = c.textMuted,
-                    indicatorColor = c.signalSubtle,
-                ),
-            )
+    val title = when (route) {
+        "plaza" -> "胶囊广场"
+        "open" -> "开启胶囊"
+        "create" -> "写一枚胶囊"
+        "me" -> "我的"
+        "capsule/{code}" -> "胶囊详情"
+        "about" -> "关于"
+        "me/created" -> "我创建的"
+        "me/favorites" -> "我收藏的"
+        "me/profile" -> "账号设置"
+        else -> ""
+    }
+    TopAppBar(
+        title = { Text(title, fontFamily = HT.heading, fontSize = 17.sp, fontWeight = FontWeight.SemiBold) },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = c.surface0, titleContentColor = c.textPrimary),
+        navigationIcon = {
+            if (route == "plaza") {
+                IconButton(onClick = { nav.navigate("about") }, modifier = Modifier.testTag("nav-about")) {
+                    Icon(Icons.Filled.Info, "关于", tint = c.textSecondary, modifier = Modifier.size(21.dp))
+                }
+            } else if (route == "capsule/{code}" || route.startsWith("me/") || route == "about") {
+                IconButton(onClick = { nav.popBackStack() }) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回", tint = c.textSecondary)
+                }
+            }
+        },
+        actions = { AppearanceControls() },
+        expandedHeight = 54.dp,
+    )
+}
+
+@Composable
+fun AppearanceControls() {
+    val c = HT.colors
+    val skin by AppGraph.theme.skin.collectAsStateWithLifecycle()
+    val dark by AppGraph.theme.dark.collectAsStateWithLifecycle()
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Segmented(Skin.entries.map { it.name.lowercase() to it.label }, skin.name.lowercase(),
+            tag = "skin-option", compact = true) { name ->
+            AppGraph.theme.select(Skin.entries.first { it.name.equals(name, ignoreCase = true) })
+        }
+        IconButton(onClick = AppGraph.theme::toggle, modifier = Modifier.testTag("theme-toggle")) {
+            Icon(if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode, "切换明暗", tint = c.textSecondary, modifier = Modifier.size(21.dp))
         }
     }
 }
 
-/** 启动页（品牌 + 副标）。 */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun SplashOverlay() {
+private fun BottomBar(nav: NavHostController, route: String) {
     val c = HT.colors
-    Column(
-        modifier = Modifier.fillMaxSize().background(c.surface0),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center,
-    ) {
-        Text("⏳", fontSize = 56.sp)
-        VSpace(AppSize.s4)
-        Row {
-            Text("HelloTime ", color = c.textPrimary, fontSize = AppSize.fs3xl.sp, fontWeight = FontWeight.Bold)
-            Text("Pro", color = c.brandPrimary, fontSize = AppSize.fs3xl.sp, fontWeight = FontWeight.Bold)
+    val shape = if (HT.paper) HT.field else HT.pill
+    val keyboardOpen = WindowInsets.isImeVisible
+    if (keyboardOpen) return
+    Box(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 16.dp, vertical = 7.dp)) {
+        NavigationBar(
+            Modifier.fillMaxWidth().height(65.dp).shadow(8.dp, shape).clip(shape)
+                .border(1.dp, c.borderSubtle, shape),
+            containerColor = c.surface1,
+            windowInsets = WindowInsets(0, 0, 0, 0),
+        ) {
+            tabs.forEach { tab ->
+                val selected = route == tab.route
+                NavigationBarItem(
+                    selected = selected, onClick = { goTab(nav, tab.route) },
+                    modifier = Modifier.testTag("tab-${tab.route}"),
+                    icon = { Icon(tab.icon, null, modifier = Modifier.size(21.dp)) },
+                    label = { Text(tab.label, fontSize = 11.sp) },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = c.signalPrimary, selectedTextColor = c.signalPrimary,
+                        unselectedIconColor = c.textSecondary, unselectedTextColor = c.textSecondary,
+                        indicatorColor = c.signalSubtle,
+                    ),
+                )
+            }
         }
-        VSpace(AppSize.s2)
-        Text("封存此刻 · 开启未来", color = c.textMuted, fontSize = AppSize.fsSm.sp)
     }
 }

@@ -11,16 +11,22 @@ android {
 
     defaultConfig {
         applicationId = "pro.hellotime.android"
+        // 本地验收可独立安装，隔离现有应用的账号和草稿。
+        applicationIdSuffix = providers.gradleProperty("helloAppIdSuffix").orNull
         minSdk = 26
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "2.0.0"
 
         // 后端地址注入：模拟器里 127.0.0.1 是模拟器自身，宿主要走 10.0.2.2（emulator 固定别名）。
         // 真机调试需 BACKEND_PROXY=http://<局域网IP>:9080 ./build 重打包。
         buildConfigField(
             "String", "API_BASE",
             "\"${System.getenv("BACKEND_PROXY") ?: "http://10.0.2.2:9080"}\"",
+        )
+        buildConfigField(
+            "String", "WEB_BASE_URL",
+            "\"${System.getenv("WEB_BASE_URL") ?: "http://localhost:7173"}\"",
         )
     }
 
@@ -48,6 +54,7 @@ kotlin {
 }
 
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation(platform(libs.compose.bom))
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)

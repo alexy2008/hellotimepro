@@ -11,7 +11,7 @@ export JAVA_HOME="${JAVA_HOME:-$(/usr/libexec/java_home -v 21)}"
 export ANDROID_HOME="${ANDROID_HOME:-$HOME/Library/Android/sdk}"
 
 echo "==> 令牌 codegen"
-node ../../scripts/gen-tokens-android
+node scripts/gen-tokens.mjs
 
 echo "==> gradle assembleDebug"
 ./gradlew :app:assembleDebug --console=plain

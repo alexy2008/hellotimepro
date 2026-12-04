@@ -1,19 +1,16 @@
-// ============================================================
-// API 客户端：统一拼 URL、解 Envelope、自动 refresh。
-// 与 frontends/react-ts src/api/client.ts 1:1 对齐（refresh 单飞 +
-// 401 重放一次 + Envelope 解包 + 端点封装）；OkHttp = Android 的 URLSession。
-//
-// - access token 存内存（SessionStore）；refresh token 存 store + DataStore
-// - access 缺失 / 过期（401 UNAUTHORIZED）→ 单飞 refresh + 重放一次
-// - 单飞用 Mutex + 「进锁后先看 access 是否已被别人换新」——refresh token
-//   是旋转式的（旧的换出即吊销），不能让并发请求各自拿旧 token 去刷。
-// ============================================================
 package pro.hellotime.android.data
 
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.Response
+import java.io.IOException
+import kotlin.coroutines.resumeWithException
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.Serializable
 import okhttp3.MediaType.Companion.toMediaType
@@ -27,6 +24,7 @@ private data class RefreshedTokens(val accessToken: String, val refreshToken: St
 
 class ApiClient(
     val baseUrl: String,
+    private val sessionVersion: () -> Long,
     private val getAccessToken: () -> String?,
     private val getRefreshToken: () -> String?,
     private val onTokensRefreshed: (access: String, refresh: String) -> Unit,
@@ -43,31 +41,49 @@ class ApiClient(
     fun resolveAsset(path: String): String =
         if (path.startsWith("http")) path else "$baseUrl$path"
 
-    // ---------- refresh 单飞 ----------
-    /** prevAccess = 触发本次刷新的请求所用的 access（可能为 null）。 */
-    private suspend fun tryRefresh(prevAccess: String?): String? = refreshMutex.withLock {
-        // 排队进锁后：若 access 已被并发的刷新换新，直接复用，不再旋转 refresh token。
+    private data class HttpResult(val code: Int, val text: String) {
+        val isSuccessful get() = code in 200..299
+    }
+
+    private suspend fun execute(request: Request): HttpResult = suspendCancellableCoroutine { continuation ->
+        val call = http.newCall(request)
+        continuation.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) = continuation.resumeWithException(e)
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching {
+                    response.use { HttpResult(it.code, it.body.string()) }
+                }
+                continuation.resumeWith(result)
+            }
+        })
+    }
+
+    private fun ensureSession(version: Long) {
+        if (version != sessionVersion()) throw CancellationException("会话已切换")
+    }
+
+    private suspend fun tryRefresh(prevAccess: String?, version: Long): String? = refreshMutex.withLock {
+        ensureSession(version)
         val current = getAccessToken()
         if (current != null && current != prevAccess) return current
-        val rt = getRefreshToken() ?: return null
-        try {
-            val body = json.encodeToString(RefreshRequest(rt))
-            val res = withContext(Dispatchers.IO) {
-                http.newCall(
-                    Request.Builder().url("$baseUrl/api/v1/auth/refresh")
-                        .post(body.toRequestBody(jsonMedia)).build()
-                ).execute()
-            }
-            val text = res.body?.string() ?: ""
-            val env = json.decodeFromString<Envelope<RefreshedTokens>>(text)
-            if (!res.isSuccessful || !env.success || env.data == null) {
-                onAuthLost(); null
-            } else {
+        val token = getRefreshToken() ?: return null
+        // 旋转完成后必须保存新令牌，即使触发请求的页面已经离开。
+        withContext(NonCancellable) {
+            val body = json.encodeToString(RefreshRequest(token))
+            val result = execute(Request.Builder().url("$baseUrl/api/v1/auth/refresh")
+                .post(body.toRequestBody(jsonMedia)).build())
+            ensureSession(version)
+            val env = json.decodeFromString<Envelope<RefreshedTokens>>(result.text)
+            if (result.isSuccessful && env.success && env.data != null) {
                 onTokensRefreshed(env.data.accessToken, env.data.refreshToken)
                 env.data.accessToken
+            } else if (result.code == 401 || env.errorCode == "UNAUTHORIZED") {
+                onAuthLost()
+                null
+            } else {
+                throw ApiException(env.message ?: "无法刷新会话", result.code, env.errorCode)
             }
-        } catch (_: Exception) {
-            onAuthLost(); null
         }
     }
 
@@ -77,9 +93,12 @@ class ApiClient(
         method: String = "GET",
         body: String? = null,
         auth: Boolean = true,
-    ): T = requestInternal(path, method, body, auth, retry = false) { text ->
+    ): T = requestInternal(path, method, body, auth, retry = false, version = requestVersion()) { text ->
         json.decodeFromString<Envelope<T>>(text)
     }.let { it as T }
+
+    @PublishedApi
+    internal fun requestVersion() = sessionVersion()
 
     @PublishedApi
     internal suspend fun <T> requestInternal(
@@ -88,10 +107,12 @@ class ApiClient(
         body: String?,
         auth: Boolean,
         retry: Boolean,
+        version: Long,
         decode: (String) -> Envelope<T>,
     ): Any? {
-        val usedAccess = if (auth) (getAccessToken() ?: tryRefresh(null)) else null
+        val usedAccess = if (auth) (getAccessToken() ?: tryRefresh(null, version)) else null
 
+        if (auth && usedAccess != null) ensureSession(version)
         val builder = Request.Builder().url("$baseUrl$path").header("Accept", "application/json")
         if (usedAccess != null) builder.header("Authorization", "Bearer $usedAccess")
         when (method) {
@@ -100,12 +121,12 @@ class ApiClient(
             else -> builder.method(method, (body ?: "{}").toRequestBody(jsonMedia))
         }
 
-        val res = withContext(Dispatchers.IO) { http.newCall(builder.build()).execute() }
+        val res = execute(builder.build())
+        if (auth) ensureSession(version)
         if (res.code == 204) return Unit
 
-        val text = withContext(Dispatchers.IO) { res.body?.string() ?: "" }
         val env = try {
-            decode(text)
+            decode(res.text)
         } catch (_: Exception) {
             throw ApiException("响应解析失败", res.code, "INTERNAL_ERROR")
         }
@@ -113,8 +134,8 @@ class ApiClient(
         if (!res.isSuccessful || !env.success) {
             // 401 → 自动 refresh + 重放一次（覆盖 access 过期 / 缺失 / 无效）。
             if (res.code == 401 && env.errorCode == "UNAUTHORIZED" && auth && !retry && getRefreshToken() != null) {
-                val newAt = tryRefresh(usedAccess)
-                if (newAt != null) return requestInternal(path, method, body, auth, retry = true, decode)
+                val newAt = tryRefresh(usedAccess, version)
+                if (newAt != null) return requestInternal(path, method, body, auth, retry = true, version, decode)
             }
             throw ApiException(env.message ?: "请求失败", res.code, env.errorCode, env.details)
         }
@@ -153,6 +174,8 @@ class ApiClient(
     }
 
     // ---- 当前用户
+    suspend fun myStats(): MyStats = request("/api/v1/me/stats")
+
     suspend fun me(): User = request("/api/v1/me")
     suspend fun updateProfile(req: UpdateProfileRequest): User =
         request("/api/v1/me", "PATCH", json.encodeToString(req))
@@ -168,6 +191,10 @@ class ApiClient(
         request("/api/v1/capsules/${java.net.URLEncoder.encode(code, "UTF-8")}")
 
     // ---- 广场
+    suspend fun plazaStats(query: String): PlazaStats = request(
+        "/api/v1/plaza/stats?q=${java.net.URLEncoder.encode(query, "UTF-8")}", auth = false,
+    )
+
     suspend fun plaza(
         sort: String = "new", filter: String = "all", q: String = "",
         page: Int = 1, pageSize: Int = 15,
